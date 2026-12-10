@@ -198,6 +198,47 @@ Remember to install the extra engines in CI:
 The standalone `testivai witness <url>` crawler and the experimental
 `testivai run` sidecar drive Chrome over CDP and remain Chromium-only.
 
+### Separately hosted Chromium
+
+If your test already attaches to a Chromium instance using
+[Playwright's CDP connection](https://playwright.dev/docs/api/class-browsertype#browser-type-connect-over-cdp),
+pass the resulting `Page` to `witness()` as usual. The TestivAI capture adapter,
+baseline store and comparison still run in the test process; the browser
+renders on its own host. CDP attachment is Chromium-only and has lower
+fidelity than Playwright's own protocol, so verify the capture against
+your chosen renderer before adopting baselines.
+
+The `{platform}` baseline-directory token, recorded `os.platform`, and
+the platform suffix from `environmentPolicy: "separate"` describe the
+test runner, **not** the remote rendering host. A macOS runner attached
+to a Linux Chrome can therefore produce `__darwin` just like local Chrome.
+Keep separate, stable project names for different renderers:
+
+```ts
+projects: [
+  { name: 'local-chrome' },
+  { name: 'hosted-chrome' },
+],
+```
+
+Use your existing fixture or connection logic to select the renderer
+for each project. Set `TESTIVAI_ENV_LABEL` to a non-secret description
+of the chosen rendering environment; it is recorded in provenance, not
+used in the snapshot name. With the two projects above and
+`environmentPolicy: "separate"`, a single macOS runner produced
+`home__local-chrome__chromium__darwin` and
+`home__hosted-chrome__chromium__darwin` for a synthetic page.
+Approve and compare each against its own renderer's captures, including
+after a renderer image or browser-version change.
+
+The hosted example was tested with a dedicated Chrome instance using
+the [Cloudbrowser connection guide](https://cloudbrowser.tv/docs/connections)
+to obtain its browser-level endpoint. This is an example of an independent
+browser service, not a TestivAI hosted product or a requirement to use it.
+Keep connection URLs in your secret configuration, use a dedicated test
+browser with synthetic data, and release the provider's session when
+finished. Do not commit endpoints, sensitive screenshots or DOM captures.
+
 ---
 
 ## Mobile web coverage
