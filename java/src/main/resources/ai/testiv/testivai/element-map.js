@@ -170,7 +170,46 @@ function collectElementMap(doc, win, maxElements, ignoreSelectors = [], idAttrib
         catch (e) {
             // styleHash stays a digest of the empty string — still deterministic
         }
-        return { hash: fnv1a(styleParts.join(';')), hidden: hidden };
+        return { hash: fnv1a(styleParts.join(';')), hidden: hidden, parts: styleParts };
+    }
+    // An auto margin's computed value is the keyword `auto`, but
+    // getComputedStyle returns its USED value: the free space it absorbs. In a
+    // flex row that is whatever the siblings leave, so text drawn 3 px wider on
+    // another machine moves it by 3 px while no CSS changed. CSS Typed OM's
+    // computedStyleMap() keeps the keyword. In a browser without it nothing is
+    // added, and styleHash alone is compared, as before.
+    var MARGIN_SIDES = ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'];
+    function autoMarginSides(el) {
+        var sides = [];
+        if (typeof el.computedStyleMap !== 'function')
+            return sides;
+        try {
+            var computed = el.computedStyleMap();
+            for (var m = 0; m < MARGIN_SIDES.length; m++) {
+                if (String(computed.get(MARGIN_SIDES[m])) === 'auto')
+                    sides.push(MARGIN_SIDES[m]);
+            }
+        }
+        catch (e) {
+            return [];
+        }
+        return sides;
+    }
+    // The style digest with each auto side recorded as `auto`; null when no
+    // margin is auto, or when the computed styles could not all be read.
+    // styleHash stays the used-value digest, so maps captured before still
+    // compare with it.
+    function autoMarginDigest(el, parts) {
+        if (parts.length !== STYLE_PROPS.length)
+            return null;
+        var sides = autoMarginSides(el);
+        if (sides.length === 0)
+            return null;
+        var autoParts = [];
+        for (var i = 0; i < STYLE_PROPS.length; i++) {
+            autoParts.push(sides.indexOf(STYLE_PROPS[i]) >= 0 ? STYLE_PROPS[i] + ':auto' : parts[i]);
+        }
+        return fnv1a(autoParts.join(';'));
     }
     function visit(el) {
         var rect = el.getBoundingClientRect();
@@ -182,14 +221,18 @@ function collectElementMap(doc, win, maxElements, ignoreSelectors = [], idAttrib
         // CHILDREN may override visibility, so the subtree still walks.
         if (style.hidden)
             return;
-        out.push({
+        var entry = {
             path: pathOf(el, body),
             x: Math.round((rect.x + scrollX) * dpr),
             y: Math.round((rect.y + scrollY) * dpr),
             width: Math.round(rect.width * dpr),
             height: Math.round(rect.height * dpr),
             styleHash: style.hash,
-        });
+        };
+        var autoHash = autoMarginDigest(el, style.parts);
+        if (autoHash !== null)
+            entry.autoMarginStyleHash = autoHash;
+        out.push(entry);
     }
     function walk(root) {
         var stack = [root];

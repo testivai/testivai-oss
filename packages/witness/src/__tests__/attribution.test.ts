@@ -66,6 +66,20 @@ describe('parseElementMap', () => {
       { path: 'body > b', x: 0, y: 0, width: 5, height: 5, styleHash: '' },
     ]);
   });
+
+  it('keeps autoMarginStyleHash when it is a non-empty string', () => {
+    expect(
+      parseElementMap([
+        { path: 'body > ul', x: 0, y: 0, width: 5, height: 5, styleHash: 'aaaa1111', autoMarginStyleHash: 'dddd4444' },
+        { path: 'body > ol', x: 0, y: 0, width: 5, height: 5, styleHash: 'aaaa1111', autoMarginStyleHash: '' },
+        { path: 'body > dl', x: 0, y: 0, width: 5, height: 5, styleHash: 'aaaa1111', autoMarginStyleHash: 7 },
+      ]),
+    ).toEqual([
+      { path: 'body > ul', x: 0, y: 0, width: 5, height: 5, styleHash: 'aaaa1111', autoMarginStyleHash: 'dddd4444' },
+      { path: 'body > ol', x: 0, y: 0, width: 5, height: 5, styleHash: 'aaaa1111' },
+      { path: 'body > dl', x: 0, y: 0, width: 5, height: 5, styleHash: 'aaaa1111' },
+    ]);
+  });
 });
 
 describe('attributeRegions', () => {
@@ -229,6 +243,40 @@ describe('compareStyleHashes', () => {
     const map = [bounds('body > h1', 'aaaa1111')];
     expect(compareStyleHashes([], map)).toEqual({ status: 'unavailable', changed: [] });
     expect(compareStyleHashes(map, [])).toEqual({ status: 'unavailable', changed: [] });
+  });
+
+  describe('with autoMarginStyleHash (an auto margin recorded as auto)', () => {
+    const list = (styleHash: string, autoMarginStyleHash?: string): ElementMapEntry => ({
+      ...bounds('body > nav > ul.navbar-nav', styleHash),
+      ...(autoMarginStyleHash === undefined ? {} : { autoMarginStyleHash }),
+    });
+    const brand = bounds('body > nav > a.navbar-brand', 'bbbb2222');
+
+    it('drift through an auto margin: both sides carry it, so it is what is compared', () => {
+      // styleHash differs only by the margin's used px value (the free space).
+      expect(compareStyleHashes([brand, list('aaaa1111', 'dddd4444')], [brand, list('cccc3333', 'dddd4444')])).toEqual({
+        status: 'match',
+        changed: [],
+      });
+    });
+
+    it('both sides carry it and it differs: a real change', () => {
+      expect(compareStyleHashes([brand, list('aaaa1111', 'dddd4444')], [brand, list('aaaa1111', 'eeee5555')])).toEqual({
+        status: 'mismatch',
+        changed: ['body > nav > ul.navbar-nav'],
+      });
+    });
+
+    it('only one side carries it (a baseline captured before, or no Typed OM): styleHash is compared, as before', () => {
+      expect(compareStyleHashes([brand, list('aaaa1111')], [brand, list('cccc3333', 'dddd4444')])).toEqual({
+        status: 'mismatch',
+        changed: ['body > nav > ul.navbar-nav'],
+      });
+      expect(compareStyleHashes([brand, list('aaaa1111', 'dddd4444')], [brand, list('aaaa1111')])).toEqual({
+        status: 'match',
+        changed: [],
+      });
+    });
   });
 
   it('lists the changed paths in the candidate map\'s order, skipping paths only one side has', () => {

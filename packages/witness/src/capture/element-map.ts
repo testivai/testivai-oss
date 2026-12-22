@@ -27,6 +27,11 @@ export interface ElementLike {
   matches?(selector: string): boolean;
   /** Read only when `idAttributes` is non-empty. */
   getAttribute?(name: string): string | null;
+  /**
+   * CSS Typed OM: computed values, where an `auto` margin stays the keyword
+   * `auto` (checked in Chromium). Absent in browsers without Typed OM.
+   */
+  computedStyleMap?(): { get(prop: string): unknown };
 }
 
 export interface DocumentLike {
@@ -47,6 +52,13 @@ export interface CollectedElement {
   width: number;
   height: number;
   styleHash: string;
+  /**
+   * Only on an element with an `auto` margin, where the browser has CSS Typed
+   * OM: the same digest as `styleHash`, with each auto side recorded as
+   * `auto` instead of its used px value (the free space it absorbs, which
+   * moves whenever a sibling's width does, drifted text included).
+   */
+  autoMarginStyleHash?: string;
 }
 
 /**
@@ -69,6 +81,9 @@ export interface CollectedElement {
  * - The walk is depth-first and capped at `maxElements`.
  * - `styleHash` digests a fixed, documented list of computed properties
  *   (FNV-1a 32-bit, hex) — deterministic for identical rendering.
+ * - `autoMarginStyleHash`, only on an element with an `auto` margin and only
+ *   where the browser has CSS Typed OM, is the same digest with each auto
+ *   side recorded as `auto` rather than its used px value.
  */
 export function collectElementMap(
   doc: DocumentLike,
@@ -214,7 +229,7 @@ export function collectElementMap(
     return false;
   }
 
-  function styleOf(el: ElementLike): { hash: string; hidden: boolean } {
+  function styleOf(el: ElementLike): { hash: string; hidden: boolean; parts: string[] } {
     var styleParts: string[] = [];
     var hidden = false;
     try {
@@ -227,7 +242,44 @@ export function collectElementMap(
     } catch (e) {
       // styleHash stays a digest of the empty string — still deterministic
     }
-    return { hash: fnv1a(styleParts.join(';')), hidden: hidden };
+    return { hash: fnv1a(styleParts.join(';')), hidden: hidden, parts: styleParts };
+  }
+
+  // An auto margin's computed value is the keyword `auto`, but
+  // getComputedStyle returns its USED value: the free space it absorbs. In a
+  // flex row that is whatever the siblings leave, so text drawn 3 px wider on
+  // another machine moves it by 3 px while no CSS changed. CSS Typed OM's
+  // computedStyleMap() keeps the keyword. In a browser without it nothing is
+  // added, and styleHash alone is compared, as before.
+  var MARGIN_SIDES = ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'];
+
+  function autoMarginSides(el: ElementLike): string[] {
+    var sides: string[] = [];
+    if (typeof el.computedStyleMap !== 'function') return sides;
+    try {
+      var computed = el.computedStyleMap();
+      for (var m = 0; m < MARGIN_SIDES.length; m++) {
+        if (String(computed.get(MARGIN_SIDES[m])) === 'auto') sides.push(MARGIN_SIDES[m]);
+      }
+    } catch (e) {
+      return [];
+    }
+    return sides;
+  }
+
+  // The style digest with each auto side recorded as `auto`; null when no
+  // margin is auto, or when the computed styles could not all be read.
+  // styleHash stays the used-value digest, so maps captured before still
+  // compare with it.
+  function autoMarginDigest(el: ElementLike, parts: string[]): string | null {
+    if (parts.length !== STYLE_PROPS.length) return null;
+    var sides = autoMarginSides(el);
+    if (sides.length === 0) return null;
+    var autoParts: string[] = [];
+    for (var i = 0; i < STYLE_PROPS.length; i++) {
+      autoParts.push(sides.indexOf(STYLE_PROPS[i]) >= 0 ? STYLE_PROPS[i] + ':auto' : parts[i]);
+    }
+    return fnv1a(autoParts.join(';'));
   }
 
   function visit(el: ElementLike): void {
@@ -238,14 +290,17 @@ export function collectElementMap(
     // can never explain a pixel diff — keep them out of the map. Their
     // CHILDREN may override visibility, so the subtree still walks.
     if (style.hidden) return;
-    out.push({
+    var entry: CollectedElement = {
       path: pathOf(el, body),
       x: Math.round((rect.x + scrollX) * dpr),
       y: Math.round((rect.y + scrollY) * dpr),
       width: Math.round(rect.width * dpr),
       height: Math.round(rect.height * dpr),
       styleHash: style.hash,
-    });
+    };
+    var autoHash = autoMarginDigest(el, style.parts);
+    if (autoHash !== null) entry.autoMarginStyleHash = autoHash;
+    out.push(entry);
   }
 
   function walk(root: ElementLike): void {

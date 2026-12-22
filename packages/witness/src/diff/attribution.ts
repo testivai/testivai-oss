@@ -29,6 +29,12 @@ export interface ElementMapEntry {
   height: number;
   /** Digest of a normalized computed-style subset (adapter-generated). */
   styleHash: string;
+  /**
+   * The same digest with each `auto` margin recorded as `auto` rather than
+   * its used px value (element-map.ts). Only on elements with an auto margin,
+   * from a collector and browser that record it.
+   */
+  autoMarginStyleHash?: string;
 }
 
 export interface RegionElement {
@@ -68,14 +74,16 @@ export function parseElementMap(raw: unknown): ElementMapEntry[] {
   const out: ElementMapEntry[] = [];
   for (const item of raw) {
     if (!hasPathAndRect(item)) continue;
-    out.push({
+    const entry: ElementMapEntry = {
       path: item.path,
       x: item.x,
       y: item.y,
       width: item.width,
       height: item.height,
       styleHash: typeof item.styleHash === 'string' ? item.styleHash : '',
-    });
+    };
+    if (typeof item.autoMarginStyleHash === 'string' && item.autoMarginStyleHash !== '') entry.autoMarginStyleHash = item.autoMarginStyleHash;
+    out.push(entry);
   }
   return out;
 }
@@ -218,6 +226,13 @@ export interface StyleComparison {
  *
  * So pairs are only compared when both digests are non-empty, and a run
  * with no comparable pair is 'unavailable' rather than either verdict.
+ *
+ * When both sides of a pair carry `autoMarginStyleHash` (an element with an
+ * `auto` margin, captured by a collector that records it), that is the
+ * digest compared: an auto margin's used px value is the free space it
+ * absorbs, which moves with any sibling's width, drifted text included. When
+ * only one side carries it (a baseline captured before, or a browser without
+ * CSS Typed OM), `styleHash` is compared, as before.
  */
 export function compareStyleHashes(
   baselineMap: ElementMapEntry[],
@@ -226,11 +241,11 @@ export function compareStyleHashes(
   if (baselineMap.length === 0 || candidateMap.length === 0) {
     return { status: 'unavailable', changed: [] };
   }
-  const baselineByPath = new Map(baselineMap.map((e) => [e.path, e.styleHash]));
+  const baselineByPath = new Map(baselineMap.map((e) => [e.path, e]));
   const changed: string[] = [];
   let comparable = 0;
   for (const el of candidateMap) {
-    const verdict = compareDigests(baselineByPath.get(el.path), el.styleHash);
+    const verdict = compareDigests(baselineByPath.get(el.path), el);
     if (verdict === null) continue;
     comparable++;
     if (verdict === 'changed') changed.push(el.path);
@@ -240,13 +255,19 @@ export function compareStyleHashes(
 }
 
 /**
- * One path's two digests: null when they cannot be compared (the path is
- * on the candidate side only, or a digest is absent: missing evidence, not
- * a difference).
+ * One path's two digests: the auto-margin digests when both sides carry
+ * one, else styleHash. Null when they cannot be compared (the path is on the
+ * candidate side only, or a digest is absent: missing evidence, not a
+ * difference).
  */
-function compareDigests(baseline: string | undefined, candidate: string): 'same' | 'changed' | null {
-  if (baseline === undefined || baseline === '' || candidate === '') return null;
-  return baseline === candidate ? 'same' : 'changed';
+function compareDigests(baseline: ElementMapEntry | undefined, candidate: ElementMapEntry): 'same' | 'changed' | null {
+  if (baseline === undefined) return null;
+  const [b, c] =
+    baseline.autoMarginStyleHash && candidate.autoMarginStyleHash
+      ? [baseline.autoMarginStyleHash, candidate.autoMarginStyleHash]
+      : [baseline.styleHash, candidate.styleHash];
+  if (b === '' || c === '') return null;
+  return b === c ? 'same' : 'changed';
 }
 
 /**
