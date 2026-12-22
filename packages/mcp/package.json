@@ -39,7 +39,7 @@
     "server.json"
   ],
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@testivai/witness": "workspace:*",
     "pngjs": "^7.0.0",
     "zod": "^4.6.6"
