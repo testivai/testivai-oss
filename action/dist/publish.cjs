@@ -114,7 +114,7 @@ function explainHeightChange(sm, context = {}) {
 function identicalDomReading(styleCheck, taller) {
   if (styleCheck === "mismatch") return `no elements were added or removed, so restyled elements lay the same content out ${taller}`;
   if (styleCheck === "match") {
-    return `no elements were added or removed, so the same content is laid out ${taller} (a change to sizes such as width, height or flex-basis, which the style check does not compare, or fonts or rendering that differ between machines)`;
+    return `no elements were added or removed, so the same content is laid out ${taller} (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines)`;
   }
   return `no elements were added or removed, so the same content is laid out ${taller} (a stylesheet change, or fonts or rendering that differ between machines: styles were not compared)`;
 }
