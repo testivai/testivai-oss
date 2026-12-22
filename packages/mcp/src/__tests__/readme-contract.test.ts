@@ -86,6 +86,25 @@ describe('docs describe missing baselines', () => {
   });
 });
 
+// A large, spread-out diff with an identical DOM and matching styles has
+// three causes the evidence does not tell apart (the style digest compares no
+// sizes, so a size regression reads the same as another machine's fonts):
+// both rows that describe it name all three and lean on none.
+describe('docs/mcp.md: a large diff names every cause, none leaned on', () => {
+  const rows = read(path.join(REPO_ROOT, 'docs', 'mcp.md'))
+    .split('\n')
+    .filter((l) => /^\| Large( diff)? \|/.test(l));
+
+  it('has the diff-shape row and the grouping row', () => {
+    expect(rows).toHaveLength(2);
+  });
+
+  it.each(rows.map((row) => [row.split('|')[1].trim(), row]))('the %s row', (_label, row) => {
+    expect(row).toMatch(/fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover/);
+    expect(row).not.toMatch(/\boften\b|\bsometimes\b/i);
+  });
+});
+
 // get_diff follows the downscaled full page with native-scale crops of the
 // changed regions; both tool tables say so, with the caps the crops use.
 describe('docs describe the get_diff crops and their caps', () => {

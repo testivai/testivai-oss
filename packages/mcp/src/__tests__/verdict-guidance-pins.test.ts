@@ -105,7 +105,7 @@ describe('pageVerdict, read through verdictFor', () => {
   });
 
   it('height changed, DOM identical', () => {
-    expect(verdictFor(snap({ diffPercent: 3.2, sizeMismatch: TALLER, dom: SAME_DOM }))).toBe('changed (3.20% pixels differ) — page grew 5 px (baseline 1280×871 → current 1280×876) with an identical DOM: no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed; compare the images (get_diff) before approving');
+    expect(verdictFor(snap({ diffPercent: 3.2, sizeMismatch: TALLER, dom: SAME_DOM }))).toBe('changed (3.20% pixels differ) — page grew 5 px (baseline 1280×871 → current 1280×876) with an identical DOM: no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content; fonts or rendering that differ between machines; or a bad capture); every pixel of the added band at the bottom counts as changed; compare the images (get_diff) before approving');
   });
 
   it('height changed, DOM changed', () => {
@@ -133,11 +133,11 @@ describe('pageVerdict, read through verdictFor', () => {
   });
 
   it('identical DOM, matching styles, large', () => {
-    expect(verdictFor(snap({ diffPercent: 1.5, dom: SAME_DOM }))).toBe('changed (1.50% pixels differ) — the DOM and computed styles both match, but the diff is large (over 1% of pixels, spread across the page), more than render noise usually changes: often fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover; compare the images (get_diff) before approving');
+    expect(verdictFor(snap({ diffPercent: 1.5, dom: SAME_DOM }))).toBe('changed (1.50% pixels differ) — the DOM and computed styles both match, but the diff is large (over 1% of pixels, spread across the page), more than render noise usually changes: it can be fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover (size, overflow, position, transform, text decoration, filters, pseudo-elements, or images and other assets); compare the images (get_diff) before approving');
   });
 
   it('identical DOM, matching styles, large, no diff percentage', () => {
-    expect(verdictFor(snap({ diffPercent: undefined, dom: SAME_DOM }))).toBe('changed (pixels differ) — the DOM and computed styles both match, but the diff is large (over 1% of pixels, spread across the page), more than render noise usually changes: often fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover; compare the images (get_diff) before approving');
+    expect(verdictFor(snap({ diffPercent: undefined, dom: SAME_DOM }))).toBe('changed (pixels differ) — the DOM and computed styles both match, but the diff is large (over 1% of pixels, spread across the page), more than render noise usually changes: it can be fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover (size, overflow, position, transform, text decoration, filters, pseudo-elements, or images and other assets); compare the images (get_diff) before approving');
   });
 
   it('identical DOM, matching styles, small and scattered', () => {
@@ -445,9 +445,9 @@ describe('explainSnapshot', () => {
 
   it('height grew, DOM identical: replaces the noise reading', () => {
     expect(reading(explain(snap({ diffPercent: 3.2, sizeMismatch: TALLER, dom: SAME_DOM })))).toEqual({
-      verdict: 'changed (3.20% pixels differ) — page grew 5 px (baseline 1280×871 → current 1280×876) with an identical DOM: no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed; compare the images (get_diff) before approving',
+      verdict: 'changed (3.20% pixels differ) — page grew 5 px (baseline 1280×871 → current 1280×876) with an identical DOM: no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content; fonts or rendering that differ between machines; or a bad capture); every pixel of the added band at the bottom counts as changed; compare the images (get_diff) before approving',
       guidance: [
-        'The current capture is 1280×876, the baseline 1280×871: page grew 5 px. The two were padded to the larger size, so diffPercent, the regions and the diff image describe the added band before anything else. No elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed.',
+        'The current capture is 1280×876, the baseline 1280×871: page grew 5 px. The two were padded to the larger size, so diffPercent, the regions and the diff image describe the added band before anything else. No elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content; fonts or rendering that differ between machines; or a bad capture); every pixel of the added band at the bottom counts as changed.',
         'Baseline approval is a human decision: propose, do not auto-approve.',
       ],
     });
@@ -516,9 +516,9 @@ describe('explainSnapshot', () => {
 
   it('large and spread out', () => {
     expect(reading(explain(snap({ diffPercent: 1.19, dom: SAME_DOM })))).toEqual({
-      verdict: 'changed (1.19% pixels differ) — the DOM and computed styles both match, but the diff is large (over 1% of pixels, spread across the page), more than render noise usually changes: often fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover; compare the images (get_diff) before approving',
+      verdict: 'changed (1.19% pixels differ) — the DOM and computed styles both match, but the diff is large (over 1% of pixels, spread across the page), more than render noise usually changes: it can be fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover (size, overflow, position, transform, text decoration, filters, pseudo-elements, or images and other assets); compare the images (get_diff) before approving',
       guidance: [
-        'Large diff, more than render noise usually changes: pixels differ and the DOM is structurally identical with matching style digests, but 1.19% of pixels differ (over 1%), spread across the page. That is often fonts or rendering that differ between the machines that captured the baseline and the current image; it can also be a bad capture or a change the style check does not cover (size, overflow, position, transform, text decoration, filters, pseudo-elements, or images and other assets). Do not treat it as noise: compare the images (get_diff) before approving.',
+        'Large diff, more than render noise usually changes: pixels differ and the DOM is structurally identical with matching style digests, but 1.19% of pixels differ (over 1%), spread across the page. It can be fonts or rendering that differ between the machines that captured the baseline and the current image, a bad capture, or a change the style check does not cover (size, overflow, position, transform, text decoration, filters, pseudo-elements, or images and other assets). Do not treat it as noise: compare the images (get_diff) before approving.',
         'Baseline approval is a human decision: propose, do not auto-approve.',
       ],
     });
@@ -526,9 +526,9 @@ describe('explainSnapshot', () => {
 
   it('large, no diff percentage', () => {
     expect(reading(explain(snap({ diffPercent: undefined, dom: SAME_DOM })))).toEqual({
-      verdict: 'changed (pixels differ) — the DOM and computed styles both match, but the diff is large (over 1% of pixels, spread across the page), more than render noise usually changes: often fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover; compare the images (get_diff) before approving',
+      verdict: 'changed (pixels differ) — the DOM and computed styles both match, but the diff is large (over 1% of pixels, spread across the page), more than render noise usually changes: it can be fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover (size, overflow, position, transform, text decoration, filters, pseudo-elements, or images and other assets); compare the images (get_diff) before approving',
       guidance: [
-        'Large diff, more than render noise usually changes: pixels differ and the DOM is structurally identical with matching style digests, but the share of pixels that differ is unknown, spread across the page. That is often fonts or rendering that differ between the machines that captured the baseline and the current image; it can also be a bad capture or a change the style check does not cover (size, overflow, position, transform, text decoration, filters, pseudo-elements, or images and other assets). Do not treat it as noise: compare the images (get_diff) before approving.',
+        'Large diff, more than render noise usually changes: pixels differ and the DOM is structurally identical with matching style digests, but the share of pixels that differ is unknown, spread across the page. It can be fonts or rendering that differ between the machines that captured the baseline and the current image, a bad capture, or a change the style check does not cover (size, overflow, position, transform, text decoration, filters, pseudo-elements, or images and other assets). Do not treat it as noise: compare the images (get_diff) before approving.',
         'Baseline approval is a human decision: propose, do not auto-approve.',
       ],
     });

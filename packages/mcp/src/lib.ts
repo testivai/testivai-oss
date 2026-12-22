@@ -586,8 +586,8 @@ function identicalDomVerdict(snapshot: SnapshotResult, pct: string): string | nu
   if (shape?.kind === 'large') {
     return (
       `changed (${pct}) — the DOM and computed styles both match, but the diff is large (over ${NOISE_MAX_DIFF_PERCENT}% of pixels, spread across the page), ` +
-      'more than render noise usually changes: often fonts or rendering that differ between machines, a bad capture, ' +
-      'or a change the style check does not cover; compare the images (get_diff) before approving'
+      'more than render noise usually changes: it can be fonts or rendering that differ between machines, a bad capture, ' +
+      `or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}); compare the images (get_diff) before approving`
     );
   }
   if (snapshot.dom?.noiseHint) {
@@ -1011,9 +1011,9 @@ function largeGuidance(diffPercent: number | undefined): string {
       : `${diffPercent.toFixed(2)}% of pixels differ (over ${NOISE_MAX_DIFF_PERCENT}%)`;
   return (
     'Large diff, more than render noise usually changes: pixels differ and the DOM is structurally identical with ' +
-    `matching style digests, but ${size}, spread across the page. That is often fonts or rendering that differ between the ` +
-    'machines that captured the baseline and the current image; it can also be a bad capture or a change the style ' +
-    `check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). Do not treat it as noise: compare the images (get_diff) before approving.`
+    `matching style digests, but ${size}, spread across the page. It can be fonts or rendering that differ between the ` +
+    'machines that captured the baseline and the current image, a bad capture, or a change the style check does not ' +
+    `cover (${STYLE_CHECK_DOES_NOT_COVER}). Do not treat it as noise: compare the images (get_diff) before approving.`
   );
 }
 

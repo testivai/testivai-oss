@@ -246,7 +246,9 @@ describe('buildComment', () => {
       });
 
       // Also found dogfooding: against baselines from another machine, a page
-      // came out 5 px taller with the DOM and styles identical.
+      // came out 5 px taller with the DOM and styles identical. Another machine
+      // is one cause, not the likely one: the style digest compares no sizes,
+      // so a size regression reads the same. Every cause, none leaned on.
       it('with an identical DOM, the same content laid out taller, never content added', () => {
         const comment = buildComment(
           changedWith({
@@ -255,9 +257,10 @@ describe('buildComment', () => {
           }),
         );
         expect(comment).toContain(
-          '> **Size changed — page grew 5 px** (baseline 1280×871 → current 1280×876): no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed. Compare the images before approving.',
+          '> **Size changed — page grew 5 px** (baseline 1280×871 → current 1280×876): no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content; fonts or rendering that differ between machines; or a bad capture); every pixel of the added band at the bottom counts as changed. Compare the images before approving.',
         );
         expect(comment).not.toMatch(/content was added|DOM unchanged|likely render noise/);
+        expect(comment).not.toMatch(/\boften\b/i);
       });
 
       it('a width change points at the viewport or device scale and is never called noise', () => {
@@ -617,7 +620,7 @@ describe('the hint block of a changed snapshot (every reading, exactly)', () => 
       expect(
         hintsOf({ sizeMismatch: { baseline: { width: 1280, height: 871 }, candidate: { width: 1280, height: 876 } }, dom: sameDom }),
       ).toBe(
-        '> **Size changed — page grew 5 px** (baseline 1280×871 → current 1280×876): no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed. Compare the images before approving.\n\n',
+        '> **Size changed — page grew 5 px** (baseline 1280×871 → current 1280×876): no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content; fonts or rendering that differ between machines; or a bad capture); every pixel of the added band at the bottom counts as changed. Compare the images before approving.\n\n',
       );
     });
 

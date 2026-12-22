@@ -102,9 +102,10 @@ describe('explainHeightChange', () => {
       { dom: { changed: false, styleCheck: 'match' } },
     );
     expect(text).toBe(
-      'no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed',
+      'no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content; fonts or rendering that differ between machines; or a bad capture); every pixel of the added band at the bottom counts as changed',
     );
     expect(text).not.toMatch(NEVER);
+    expect(text).not.toMatch(/\boften\b/i);
   });
 
   // agent-visual-benchmark, study 2: `.row-cols-2 > * { width: 50% }` became
@@ -148,7 +149,7 @@ describe('explainHeightChange', () => {
 
   it('an identical DOM with a page shift says both', () => {
     expect(explainHeightChange(taller, { dom: { changed: false, styleCheck: 'match' }, pageShift: { dy: 190, belowY: 40 } })).toBe(
-      'no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines); ' +
+      'no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content; fonts or rendering that differ between machines; or a bad capture); ' +
         'everything below y=40 moved down 190 px, so look above that line; every pixel of the added band at the bottom counts as changed',
     );
   });

@@ -96,7 +96,7 @@ describe('report verdict, page-side readings (baseVerdict)', () => {
 
     it('a height change with an identical DOM asks only to compare the images', () => {
       expect(verdictOf(snap({ sizeMismatch: TALLER, dom: SAME_DOM }))).toBe(
-        '<div class="verdict v-size"><span>Size changed — page grew 5 px (baseline 1280×871 → current 1280×876); DOM identical: no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed. Compare the images before approving.</span></div>',
+        '<div class="verdict v-size"><span>Size changed — page grew 5 px (baseline 1280×871 → current 1280×876); DOM identical: no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content; fonts or rendering that differ between machines; or a bad capture); every pixel of the added band at the bottom counts as changed. Compare the images before approving.</span></div>',
       );
     });
 
@@ -207,13 +207,13 @@ describe('report verdict, page-side readings (baseVerdict)', () => {
 
     it('large and spread out', () => {
       expect(verdictOf(snap({ diffPercent: 1.5, dom: SAME_DOM }))).toBe(
-        `<div class="verdict v-unexplained"><span>Large diff — the DOM and computed styles are identical, but 1.50% of pixels differ, spread across the page: more than render noise usually changes. Often fonts or rendering that differ between the machines that captured the baseline and the current image; it can also be a bad capture or a change the style check does not cover (${COVER}). Compare the images before approving.</span></div>`,
+        `<div class="verdict v-unexplained"><span>Large diff — the DOM and computed styles are identical, but 1.50% of pixels differ, spread across the page: more than render noise usually changes. It can be fonts or rendering that differ between the machines that captured the baseline and the current image, a bad capture, or a change the style check does not cover (${COVER}). Compare the images before approving.</span></div>`,
       );
     });
 
     it('large and auto-passed', () => {
       expect(verdictOf(snap({ status: 'passed', autoPassed: 'threshold', diffPercent: 1.5, dom: SAME_DOM }))).toBe(
-        `<div class="verdict v-unexplained"><span>Large diff — the DOM and computed styles are identical, but 1.50% of pixels differ, spread across the page: more than render noise usually changes. Often fonts or rendering that differ between the machines that captured the baseline and the current image; it can also be a bad capture or a change the style check does not cover (${COVER}). Compare the images before relying on the auto-pass.</span></div>`,
+        `<div class="verdict v-unexplained"><span>Large diff — the DOM and computed styles are identical, but 1.50% of pixels differ, spread across the page: more than render noise usually changes. It can be fonts or rendering that differ between the machines that captured the baseline and the current image, a bad capture, or a change the style check does not cover (${COVER}). Compare the images before relying on the auto-pass.</span></div>`,
       );
     });
 

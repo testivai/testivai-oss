@@ -222,12 +222,17 @@ describe('@testivai/mcp lib', () => {
       },
     );
 
-    it('a large diff spread across the page: more than render noise usually changes', () => {
-      expect(verdictFor(real('font-subpixel-noise-over-1pct'))).toBe(
+    // The style digest compares no sizes, so a size regression reads the same
+    // as another machine's fonts: name every cause, lean on none.
+    it('a large diff spread across the page: more than render noise usually changes, every cause named', () => {
+      const verdict = verdictFor(real('font-subpixel-noise-over-1pct'));
+      expect(verdict).toBe(
         'changed (1.19% pixels differ) — the DOM and computed styles both match, but the diff is large (over 1% of pixels, ' +
-          'spread across the page), more than render noise usually changes: often fonts or rendering that differ between ' +
-          'machines, a bad capture, or a change the style check does not cover; compare the images (get_diff) before approving',
+          'spread across the page), more than render noise usually changes: it can be fonts or rendering that differ between ' +
+          'machines, a bad capture, or a change the style check does not cover (size, overflow, position, transform, text ' +
+          'decoration, filters, pseudo-elements, or images and other assets); compare the images (get_diff) before approving',
       );
+      expect(verdict).not.toMatch(/\boften\b/i);
       expect(verdictFor(real('fonts-differ-between-machines'))).not.toMatch(NOISE_ADVICE);
     });
 
@@ -570,19 +575,20 @@ describe('@testivai/mcp explainSnapshot', () => {
       expect(guidance).not.toMatch(/maps to/);
     });
 
-    it('large and spread out: guidance says it is more than render noise usually changes, and what it often is', () => {
+    it('large and spread out: guidance says it is more than render noise usually changes, and names every cause, none leaned on', () => {
       const { explainSnapshot } = require('../lib');
       writeResults([real('font-subpixel-noise-over-1pct')]);
       const e = explainSnapshot(root, 'font-subpixel-noise-over-1pct');
       expect(e.guidance).toContain(
         'Large diff, more than render noise usually changes: pixels differ and the DOM is structurally identical with ' +
-          'matching style digests, but 1.19% of pixels differ (over 1%), spread across the page. That is often fonts or ' +
-          'rendering that differ between the machines that captured the baseline and the current image; it can also be a ' +
-          'bad capture or a change the style check does not cover (size, overflow, position, transform, text decoration, ' +
+          'matching style digests, but 1.19% of pixels differ (over 1%), spread across the page. It can be fonts or ' +
+          'rendering that differ between the machines that captured the baseline and the current image, a bad capture, ' +
+          'or a change the style check does not cover (size, overflow, position, transform, text decoration, ' +
           'filters, pseudo-elements, or images and other assets). Do not treat it as noise: compare the images (get_diff) ' +
           'before approving.',
       );
       expect(e.guidance.join(' ')).not.toMatch(NOISE_ADVICE);
+      expect(e.guidance.join(' ')).not.toMatch(/\boften\b/i);
     });
 
     it('the pixel layer carries the shape, so an agent can read it as data', () => {
@@ -1281,7 +1287,7 @@ describe('@testivai/mcp verdictFor with a size mismatch', () => {
       }),
     ).toBe(
       'changed (7.49% pixels differ) — page shrank 190 px (baseline 1280×2538 → current 1280×2348) with an identical DOM: ' +
-        'no elements were added or removed, so the same content is laid out shorter (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines); ' +
+        'no elements were added or removed, so the same content is laid out shorter (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content; fonts or rendering that differ between machines; or a bad capture); ' +
         'every pixel of the missing band at the bottom counts as changed; compare the images (get_diff) before approving',
     );
   });
@@ -1391,7 +1397,7 @@ describe('@testivai/mcp explainSnapshot with a size mismatch', () => {
     expect(e.guidance[0]).toBe(
       'The current capture is 1280×796, the baseline 1280×786: page grew 10 px. The two were padded to the larger size, ' +
         'so diffPercent, the regions and the diff image describe the added band before anything else. ' +
-        'No elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines); ' +
+        'No elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content; fonts or rendering that differ between machines; or a bad capture); ' +
         'every pixel of the added band at the bottom counts as changed.',
     );
     expect(e.guidance.join(' ')).not.toMatch(/content was added|below the baseline's height|read the DOM summary|likely render noise/i);
