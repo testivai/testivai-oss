@@ -139,8 +139,19 @@ describe('describeRegions', () => {
 
 describe('STYLE_CHECK_DOES_NOT_COVER', () => {
   // The verdicts name what the style digest leaves out; it must stay true of
-  // the property list collectElementMap actually digests.
+  // the property lists collectElementMap actually digests. STYLE_PROPS is the
+  // digest of every element. SIZING_PROPS is added only for an element with an
+  // auto margin (autoMarginStyleHash), whose used margin used to carry its
+  // size: on every other element a size change is still not covered.
   const source = collectElementMap.toString();
+  const listIn = (name: string): string[] => {
+    const found = source.match(new RegExp(`var ${name} = \\[([^\\]]*)\\]`));
+    if (!found) throw new Error(`no ${name} list in collectElementMap`);
+    return [...found[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  };
+  const STYLE_PROPS = listIn('STYLE_PROPS');
+  const SIZING_PROPS = listIn('SIZING_PROPS');
+  const mentions = (prop: string) => source.split(`'${prop}'`).length - 1;
 
   it('names what a real change the style check misses can be', () => {
     expect(STYLE_CHECK_DOES_NOT_COVER).toBe(
@@ -148,17 +159,20 @@ describe('STYLE_CHECK_DOES_NOT_COVER', () => {
     );
   });
 
-  it.each(['width', 'height', 'max-height', 'overflow', 'position', 'top', 'transform', 'text-decoration-line', 'filter'])(
-    'the style digest does not include %s',
-    (prop) => {
-      expect(source).not.toContain(`'${prop}'`);
-    },
-  );
+  it.each(['width', 'height', 'max-height'])('the style digest does not include %s: only an auto margin\'s sizing list does', (prop) => {
+    expect(STYLE_PROPS).not.toContain(prop);
+    expect(SIZING_PROPS).toContain(prop);
+    expect(mentions(prop)).toBe(1);
+  });
+
+  it.each(['overflow', 'position', 'top', 'transform', 'text-decoration-line', 'filter'])('the collector reads no %s', (prop) => {
+    expect(mentions(prop)).toBe(0);
+  });
 
   it.each(['color', 'background-color', 'font-size', 'padding-top', 'margin-top', 'display', 'opacity', 'box-shadow'])(
     'the style digest includes %s (so the list above is about the right function)',
     (prop) => {
-      expect(source).toContain(`'${prop}'`);
+      expect(STYLE_PROPS).toContain(prop);
     },
   );
 });
