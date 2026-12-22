@@ -172,9 +172,10 @@ function lastSelectorPart(selector: string): string {
  * When the pixels differ and the DOM is identical, the style check decides
  * what that means:
  *   - 'match': likely render noise (still not proof) when the diff is small
- *     and scattered; concentrated in one area or large (diffShape in
+ *     and scattered; concentrated in one area (diffShape in
  *     @testivai/witness), a bad capture or a change the style check does not
- *     cover, never called noise;
+ *     cover; large, those or fonts and rendering that differ between
+ *     machines, none of them leaned on. Neither is ever called noise;
  *   - 'mismatch': a real style-only change;
  *   - 'unavailable', or no styleCheck (older results.json): the styles were
  *     not compared, so render noise and a stylesheet-only change are both
@@ -277,7 +278,7 @@ function identicalDomLine(snapshot: SnapshotResult, dom: SnapshotDomSignal): str
     return `> **DOM and styles unchanged, but the diff is concentrated in one area** — ${describeRegions(shape)}: a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). Compare the images before approving.`;
   }
   if (shape.kind === 'large') {
-    return `> **DOM and styles unchanged, but the diff is large** — ${formatDiffPercent(snapshot)}% of pixels differ, spread across the page: more than render noise usually changes (often fonts or rendering that differ between machines). Compare the images before approving.`;
+    return `> **DOM and styles unchanged, but the diff is large** — ${formatDiffPercent(snapshot)}% of pixels differ, spread across the page: more than render noise usually changes. It can be fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). Compare the images before approving.`;
   }
   return '> **DOM unchanged** — pixel diff is likely render noise (anti-aliasing, font hinting). Styles verified unchanged; the diff is small and scattered.';
 }

@@ -476,11 +476,18 @@ describe('verdict lines in the PR comment (layered analysis)', () => {
       },
     );
 
-    it('a large spread-out diff says it is more than render noise usually changes', () => {
-      expect(lineStarting(realComment('font-subpixel-noise-over-1pct'), '> **DOM and styles unchanged')).toBe(
+    // As the HTML report and @testivai/mcp read it: the style digest compares
+    // no sizes, so a width regression on a page whose height did not change
+    // also lands here. All three causes, none leaned on ("often").
+    it('a large spread-out diff says it is more than render noise usually changes, and every cause it can be', () => {
+      const line = lineStarting(realComment('font-subpixel-noise-over-1pct'), '> **DOM and styles unchanged');
+      expect(line).toBe(
         '> **DOM and styles unchanged, but the diff is large** — 1.19% of pixels differ, spread across the page: more than ' +
-          'render noise usually changes (often fonts or rendering that differ between machines). Compare the images before approving.',
+          'render noise usually changes. It can be fonts or rendering that differ between machines, a bad capture, or a change ' +
+          'the style check does not cover (size, overflow, position, transform, text decoration, filters, pseudo-elements, or ' +
+          'images and other assets). Compare the images before approving.',
       );
+      expect(line).not.toMatch(/\boften\b/i);
       expect(realComment('fonts-differ-between-machines')).not.toMatch(NOISE_CLAIMS);
     });
 
@@ -700,15 +707,15 @@ describe('the hint block of a changed snapshot (every reading, exactly)', () => 
       );
     });
 
-    it('styles match, diff large and spread out: more than render noise usually changes', () => {
+    it('styles match, diff large and spread out: more than render noise usually changes, and every cause it can be', () => {
       expect(hintsOf({ diffPercent: 4.5, dom: sameDom })).toBe(
-        '> **DOM and styles unchanged, but the diff is large** — 4.50% of pixels differ, spread across the page: more than render noise usually changes (often fonts or rendering that differ between machines). Compare the images before approving.\n\n',
+        `> **DOM and styles unchanged, but the diff is large** — 4.50% of pixels differ, spread across the page: more than render noise usually changes. It can be fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover (${STYLE_GAPS}). Compare the images before approving.\n\n`,
       );
     });
 
     it('styles match, an older results.json (diffPercentage) over 1%: the large reading with that share', () => {
       expect(hintsOf({ diffPercent: undefined, diffPercentage: 3.25, dom: sameDom })).toBe(
-        '> **DOM and styles unchanged, but the diff is large** — 3.25% of pixels differ, spread across the page: more than render noise usually changes (often fonts or rendering that differ between machines). Compare the images before approving.\n\n',
+        `> **DOM and styles unchanged, but the diff is large** — 3.25% of pixels differ, spread across the page: more than render noise usually changes. It can be fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover (${STYLE_GAPS}). Compare the images before approving.\n\n`,
       );
     });
 

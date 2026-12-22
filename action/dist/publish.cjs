@@ -593,7 +593,7 @@ function identicalDomLine(snapshot, dom) {
     return `> **DOM and styles unchanged, but the diff is concentrated in one area** \u2014 ${describeRegions(shape)}: a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). Compare the images before approving.`;
   }
   if (shape.kind === "large") {
-    return `> **DOM and styles unchanged, but the diff is large** \u2014 ${formatDiffPercent(snapshot)}% of pixels differ, spread across the page: more than render noise usually changes (often fonts or rendering that differ between machines). Compare the images before approving.`;
+    return `> **DOM and styles unchanged, but the diff is large** \u2014 ${formatDiffPercent(snapshot)}% of pixels differ, spread across the page: more than render noise usually changes. It can be fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). Compare the images before approving.`;
   }
   return "> **DOM unchanged** \u2014 pixel diff is likely render noise (anti-aliasing, font hinting). Styles verified unchanged; the diff is small and scattered.";
 }

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The PR comment (`testivai/testivai-oss@v1` and `publish@v1`) now names every cause a large, spread-out diff with an identical DOM and matching styles can have, as the HTML report and `@testivai/mcp` do: "more than render noise usually changes. It can be fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover (size, overflow, position, transform, text decoration, filters, pseudo-elements, or images and other assets)". It used to say only "(often fonts or rendering that differ between machines)", leaning on one cause. The style check compares no sizes, so a width regression on a page whose height did not change gets this same reading
+
 ## [1.9.0] - 2026-11-10
 
 The first release tag since v1.8.0: v1.8.1 (below) was never tagged, so `@v1` gets its change with this release too.
