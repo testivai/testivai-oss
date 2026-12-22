@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1
+
+### Patch Changes
+
+- Updated dependencies [8ce1e93]
+- Updated dependencies [8ce1e93]
+  - @testivai/witness@2.8.0
+
 ## 0.6.0
 
 ### Minor Changes

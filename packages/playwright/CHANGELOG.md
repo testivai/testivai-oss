@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.5
+
+### Patch Changes
+
+- Updated dependencies [8ce1e93]
+- Updated dependencies [8ce1e93]
+  - @testivai/witness@2.8.0
+
 ## 2.1.4
 
 ### Patch Changes

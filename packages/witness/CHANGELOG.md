@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.8.0
+
+### Minor Changes
+
+- 8ce1e93: The style check no longer calls an element restyled because rendering drift moved an `auto` margin. `getComputedStyle` returns an auto margin's used value, the free space it absorbs: in a flex row (Bootstrap's `.me-auto` navbar list), a brand text drawn 3 px wider on another machine moved the list's margin by 3 px, and the report called the list "a real change, not noise" though no CSS touched it (agent-visual-benchmark, study 2, on witness 2.7.2). The element-map collector now also writes `autoMarginStyleHash` for an element with an `auto` margin: the same digest with each auto side recorded as `auto`, read with CSS Typed OM (`computedStyleMap()`, checked in Chromium; a browser without it writes no new field). The compare uses it when both sides carry it and `styleHash` otherwise. `styleHash` is unchanged, so a baseline captured before compares as it did until it is re-approved, and an element without an auto margin is written byte for byte as before. A size change on such an element is still a style change: the used margin is the space its box leaves, which is how a resize showed before, so the new digest also takes the element's sizing properties (`width`, `height`, their `min-` and `max-`, `box-sizing`, `flex-basis`, `flex-grow`, `flex-shrink`) as Typed OM computes them, percentages and keywords as written and lengths in px: a column centred with `margin: 0 auto` whose `max-width` goes from 600px to 594px still reads as restyled. A length in `ch` or `ex` is computed from the font, so a centred `max-width: 60ch` can still differ between machines, as it did before. `CollectedElement` gains the optional `autoMarginStyleHash`; the Python, Java and Ruby packages ship the regenerated collector. Collecting it costs about 2–5% of the element map's time (3000 elements in Chromium).
+
+### Patch Changes
+
+- 8ce1e93: A taller or shorter page with an identical DOM and matching styles no longer reads "often fonts or rendering that differ between machines" alone. The style check compares no used sizes (nor `gap`, `white-space` or `::before`/`::after` content), so a width regression reads the same way: in agent-visual-benchmark (study 2, witness 2.7.2), `.row-cols-2 > * { width: 50% }` became `25%`, which made a phone page 10 px taller with an identical DOM, and that verdict led every agent run to blame the (really drifted) baseline and change nothing. The reading (`explainHeightChange`, shared by the HTML report, the MCP verdict and guidance, and the GitHub Action's PR comment) now names both causes: "a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines". Used sizes stay out of the style digest: a width or height in px moves with drifted text, so it would read every machine change as a restyle.
+
 ## 2.7.3
 
 ### Patch Changes
