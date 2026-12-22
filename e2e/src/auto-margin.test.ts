@@ -21,6 +21,11 @@
  * 3. Through the Playwright adapter and the report: styleCheck "match".
  * 4. Real changes on the list are still caught: a restyled list, and an auto
  *    margin replaced by a fixed one.
+ * 5. A centred column (`max-width: 600px; margin: 0 auto`): its auto margins
+ *    are the space its box leaves, so the collector before caught a resize
+ *    through them. Recorded as `auto`, the column's sizing properties are
+ *    compared instead: 600px → 594px is still a style change (and, with
+ *    noiseAutoPass on, not auto-passed as noise), while drift is not.
  *
  * Needs a Chrome/Chromium (TESTIVAI_CHROME_PATH, or one on PATH) and a
  * TrueType font file to serve. Without either the test is skipped, loudly,
@@ -58,6 +63,8 @@ const LIST = 'ul.navbar-nav';
 const VIEWPORT = { width: 1000, height: 400 };
 
 type Variant = 'baseline' | 'drift' | 'restyle' | 'fixed';
+type ColumnVariant = 'baseline' | 'drift' | 'narrower';
+const COLUMN = 'section.col';
 
 function findChrome(): string | null {
   const fromEnv = process.env.TESTIVAI_CHROME_PATH;
@@ -109,9 +116,37 @@ function navbarPage(variant: Variant): string {
   </body></html>`;
 }
 
+/** A column centred with `margin: 0 auto`, sparse rows spread across it, text in the Brand font. */
+function columnPage(variant: ColumnVariant): string {
+  const sizeAdjust = variant === 'drift' ? '103%' : '100%';
+  const maxWidth = variant === 'narrower' ? '594px' : '600px';
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+    @font-face { font-family: "Brand"; src: url("/fonts/brand.ttf") format("truetype"); size-adjust: ${sizeAdjust}; }
+    html, body { margin: 0; background: #fff; color: #222; font: 16px "Brand"; }
+    .col { max-width: ${maxWidth}; margin: 0 auto; padding: 16px; background: #f6f6f6; }
+    .row { display: flex; justify-content: space-between; padding: 4px 0; }
+  </style></head><body>
+    <section class="col">
+      <div class="row"><span>Item</span><span>Qty</span><span>Price</span></div>
+      <div class="row"><span>Lamp</span><span>1</span><span>$40</span></div>
+      <div class="row"><span>Chair</span><span>2</span><span>$90</span></div>
+      <p>Prices include tax.</p>
+    </section>
+  </body></html>`;
+}
+
+function pageFor(pathname: string, query: string): string | null {
+  const navbar: Variant[] = ['baseline', 'drift', 'restyle', 'fixed'];
+  const column: ColumnVariant[] = ['baseline', 'drift', 'narrower'];
+  const n = navbar.find((v) => v === query);
+  if (pathname === '/navbar.html' && n) return navbarPage(n);
+  const c = column.find((v) => v === query);
+  if (pathname === '/column.html' && c) return columnPage(c);
+  return null;
+}
+
 function serve(fontFile: string): Promise<{ server: http.Server; base: string }> {
   const font = fs.readFileSync(fontFile);
-  const variants: Variant[] = ['baseline', 'drift', 'restyle', 'fixed'];
   const server = http.createServer((req, res) => {
     const [pathname, query = 'baseline'] = (req.url ?? '').split('?');
     if (pathname === '/fonts/brand.ttf') {
@@ -119,14 +154,14 @@ function serve(fontFile: string): Promise<{ server: http.Server; base: string }>
       res.end(font);
       return;
     }
-    const variant = variants.find((v) => v === query);
-    if (pathname !== '/navbar.html' || !variant) {
+    const html = pageFor(pathname, query);
+    if (html === null) {
       res.writeHead(404);
       res.end();
       return;
     }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(navbarPage(variant));
+    res.end(html);
   });
   return new Promise((resolve) =>
     server.listen(0, '127.0.0.1', () => resolve({ server, base: `http://127.0.0.1:${(server.address() as AddressInfo).port}` })),
@@ -140,8 +175,8 @@ interface Reading {
   listMarginRight: string;
 }
 
-async function load(page: Page, base: string, variant: Variant): Promise<void> {
-  await page.goto(`${base}/navbar.html?${variant}`, { waitUntil: 'load' });
+async function load(page: Page, base: string, variant: Variant | ColumnVariant, file = 'navbar.html'): Promise<void> {
+  await page.goto(`${base}/${file}?${variant}`, { waitUntil: 'load' });
   const loaded = await page.evaluate(async () => {
     await document.fonts.ready;
     return [...document.fonts].some((f) => f.family.replace(/"/g, '') === 'Brand' && f.status === 'loaded');
@@ -242,6 +277,84 @@ async function adapterReadsDriftAsMatch(browser: Browser, base: string): Promise
   }
 }
 
+interface ColumnReading {
+  current: Entry[];
+  before: Entry[];
+  columnMargin: string;
+  textWidth: number;
+}
+
+async function readColumn(page: Page, base: string, variant: ColumnVariant): Promise<ColumnReading> {
+  await load(page, base, variant, 'column.html');
+  const raw = await page.evaluate(buildElementMapExpression(3000));
+  const before = await page.evaluate(beforeExpression);
+  const measured = await page.evaluate(() => ({
+    columnMargin: getComputedStyle(document.querySelector('.col') as HTMLElement).marginLeft,
+    textWidth: (document.querySelector('.row span') as HTMLElement).getBoundingClientRect().width,
+  }));
+  return { current: parseElementMap(raw), before: parseElementMap(before), ...measured };
+}
+
+const named = (changed: string[], suffix: string) => changed.length === 1 && changed[0].endsWith(suffix);
+
+async function centredColumnResizeStillMismatch(page: Page, base: string): Promise<void> {
+  const a = await readColumn(page, base, 'baseline');
+  const narrower = await readColumn(page, base, 'narrower');
+  const drift = await readColumn(page, base, 'drift');
+
+  // Preconditions: the resize moved the used margin, and the collector before the fix caught it there.
+  assert.notStrictEqual(narrower.columnMargin, a.columnMargin, 'the column\'s used margin did not move with max-width');
+  const old = compareStyleHashes(a.before, narrower.before);
+  assert.strictEqual(old.status, 'mismatch', 'the collector before the fix did not catch the resize');
+  assert.ok(named(old.changed, COLUMN), `before the fix, expected only the column restyled: ${JSON.stringify(old.changed)}`);
+  assert.ok(drift.textWidth - a.textWidth > 0.5, `the text did not get wider (${a.textWidth} → ${drift.textWidth})`);
+
+  const col = a.current.find((e) => e.path.endsWith(COLUMN));
+  assert.match(col?.autoMarginStyleHash ?? '', /^[0-9a-f]{8}$/, 'no autoMarginStyleHash on the column');
+  const resized = compareStyleHashes(a.current, narrower.current);
+  assert.strictEqual(resized.status, 'mismatch', 'max-width 600px → 594px on a centred column reads as matching styles');
+  assert.ok(named(resized.changed, COLUMN), `expected only the column restyled: ${JSON.stringify(resized.changed)}`);
+  assert.deepStrictEqual(compareStyleHashes(a.current, drift.current), { status: 'match', changed: [] }, 'drift on the column reads as a style change');
+  console.log(
+    `[e2e] ✓ Centred column: max-width 600px → 594px (used margin ${a.columnMargin} → ${narrower.columnMargin}) is a style change on ` +
+      `${resized.changed[0]}, as it was before the fix; drift (text ${a.textWidth.toFixed(2)} → ${drift.textWidth.toFixed(2)} px) is not.`,
+  );
+}
+
+async function adapterCatchesColumnResize(browser: Browser, base: string): Promise<void> {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'testivai-oss-e2e-auto-margin-col-'));
+  fs.mkdirSync(path.join(root, '.testivai'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.testivai', 'config.json'), JSON.stringify({ autoOpen: false, noiseAutoPass: true }));
+  const cwd = process.cwd();
+  try {
+    process.chdir(root);
+    const store = new BaselineStore(root);
+    const capture = async (variant: ColumnVariant) => {
+      const context = await browser.newContext({ viewport: VIEWPORT });
+      const page = await context.newPage();
+      await load(page, base, variant, 'column.html');
+      await witness(page as unknown as Parameters<typeof witness>[0], {} as Parameters<typeof witness>[1], 'column');
+      await context.close();
+    };
+    await capture('baseline');
+    store.approve('column');
+    store.clearTemp();
+    await capture('narrower');
+    const s = generateReport({ projectRoot: root, autoOpen: false }).snapshots.find((x) => x.name === 'column');
+    assert.ok(s, 'no result for the snapshot');
+    assert.strictEqual(s.dom?.changed, false, 'the DOM is meant to be identical');
+    assert.strictEqual(s.sizeMismatch, undefined, 'the page is meant to keep its size');
+    assert.strictEqual(s.dom?.styleCheck, 'mismatch', `the resize read as matching styles (status ${s.status}, autoPassed ${s.autoPassed})`);
+    assert.strictEqual(s.dom?.noiseHint, false, 'a resize is not render noise');
+    assert.strictEqual(s.status, 'changed', `the resize passed: autoPassed ${s.autoPassed}`);
+    assert.strictEqual(s.autoPassed, undefined, 'the resize was auto-passed');
+    console.log(`[e2e] ✓ Playwright adapter + report, noiseAutoPass on: ${s.diffPercent?.toFixed(2)}% of pixels differ, styleCheck mismatch, changed.`);
+  } finally {
+    process.chdir(cwd);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 async function main(): Promise<void> {
   const chrome = findChrome();
   const font = findFont();
@@ -257,6 +370,8 @@ async function main(): Promise<void> {
     const a = await collectorReadsDriftAsMatch(page, base);
     await realChangesStillMismatch(page, base, a);
     await adapterReadsDriftAsMatch(browser, base);
+    await centredColumnResizeStillMismatch(page, base);
+    await adapterCatchesColumnResize(browser, base);
   } finally {
     await browser.close();
     server.close();

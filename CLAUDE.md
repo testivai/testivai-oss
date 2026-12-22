@@ -357,11 +357,13 @@ stylesheet-only change is not ruled out: never word it as noise.
 not concentrated in one area (`noiseHint` true AND `styleCheck: "match"` AND
 `diffShape(...).kind !== "concentrated"`, within `noiseMaxDiffPercent`), never to an
 unhealthy capture, and `autoPassed` always comes with `status: "passed"`.
-The style digest compares what the CSS says, not where layout put things: no sizes
+The style digest compares what the CSS says, not where layout put things: no used sizes
 (`width`, `height`, `flex-basis`… in px move with drifted text), and an `auto` margin as
-`auto`, not its used px value, through `autoMarginStyleHash` (`collectElementMap`, CSS
-Typed OM), compared instead of `styleHash` only when both sides carry it, so baselines
-captured before keep comparing `styleHash`.
+`auto`, not its used px value, with the element's sizing properties as CSS Typed OM
+computes them (percentages and keywords as written, so a centred column's `max-width`
+change is still caught), through `autoMarginStyleHash` (`collectElementMap`), compared
+instead of `styleHash` only when both sides carry it, so baselines captured before keep
+comparing `styleHash`.
 
 Exit-code contract (`packages/witness/src/commands/exit-codes.ts`): 0 pass / 1 changed / 2 new-only (gated by `--fail-on-diff`) / 3 missing-only (`failOnMissing` defaults **true**; escape with config `false` or `--allow-missing`). Precedence: changed > missing > new.
 

@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The **Size changed** line for a taller or shorter page with an identical DOM and matching styles no longer says "often fonts or rendering that differ between machines" alone: it names a change to sizes (width, height, flex-basis…), which the style check does not compare, as the other cause (`explainHeightChange` from `@testivai/witness`, the same reading as the report and the MCP verdicts). A width regression read as rendering drift in agent-visual-benchmark (study 2). The Pages report (`publish@v1`) says the same.
-- When the action runs the comparison itself (no `results.json`), an element with an `auto` margin is compared on `autoMarginStyleHash` when both captures carry it, so rendering drift that only moved the free space an auto margin absorbs no longer reads as a style change (`@testivai/witness`).
+- When the action runs the comparison itself (no `results.json`), an element with an `auto` margin is compared on `autoMarginStyleHash` when both captures carry it, so rendering drift that only moved the free space an auto margin absorbs no longer reads as a style change, while a change to that element's own size still does (`@testivai/witness`).
 
 ## [1.9.0] - 2026-11-10
 

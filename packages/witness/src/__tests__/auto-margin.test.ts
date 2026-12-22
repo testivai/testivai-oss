@@ -139,3 +139,94 @@ describe('collectElementMap: an auto margin', () => {
     expect(drifted.autoMarginStyleHash).toBe(before.autoMarginStyleHash);
   });
 });
+
+/**
+ * What sizes an element with an auto margin. Its used margin is the space its
+ * box leaves, so before autoMarginStyleHash a change to the element's own
+ * width showed through that margin: `.col { max-width: 600px; margin: 0 auto }`
+ * → 594px read as restyled. With the margin recorded as `auto`, the sizing
+ * properties are compared instead, as Typed OM computes them (percentages and
+ * keywords as written, lengths in px), so a real resize is still a style
+ * change while text drawn wider by another machine moves nothing.
+ */
+const SIZING = ['width', 'min-width', 'max-width', 'height', 'min-height', 'max-height', 'box-sizing', 'flex-basis', 'flex-grow', 'flex-shrink'];
+
+/** A centred column: margin-left and margin-right auto; the used margins are the free space beside it. */
+function column(typedSizes: Record<string, string>, usedMargin: string) {
+  const body = el('body', [0, 0, 1000, 600]);
+  const col = el('div', [200, 0, 600, 300], { cls: ['col'], styles: { 'margin-left': usedMargin, 'margin-right': usedMargin } });
+  withTypedOm(col, {
+    'margin-left': 'auto',
+    'margin-right': 'auto',
+    width: 'auto',
+    'min-width': 'auto',
+    'max-width': '600px',
+    height: 'auto',
+    'min-height': 'auto',
+    'max-height': 'none',
+    'box-sizing': 'border-box',
+    'flex-basis': 'auto',
+    'flex-grow': '0',
+    'flex-shrink': '1',
+    ...typedSizes,
+  });
+  tree(body, col);
+  return body;
+}
+const COL = 'div.col';
+
+describe('collectElementMap: the sizes behind an auto margin', () => {
+  it('a centred column whose max-width changes gets a different autoMarginStyleHash', () => {
+    const before = entry(collect(column({ 'max-width': '600px' }, '200px')), COL);
+    const narrower = entry(collect(column({ 'max-width': '594px' }, '203px')), COL);
+    expect(before.autoMarginStyleHash).toMatch(/^[0-9a-f]{8}$/);
+    expect(narrower.autoMarginStyleHash).not.toBe(before.autoMarginStyleHash);
+  });
+
+  it.each([
+    ['width', '50%'],
+    ['min-width', 'fit-content'],
+    ['max-width', '594px'],
+    ['height', '320px'],
+    ['min-height', '100%'],
+    ['max-height', '400px'],
+    ['box-sizing', 'content-box'],
+    ['flex-basis', '0%'],
+    ['flex-grow', '1'],
+    ['flex-shrink', '0'],
+  ])('%s counts (to %s), with the used margin unchanged', (prop, value) => {
+    expect(SIZING).toContain(prop);
+    const before = entry(collect(column({}, '200px')), COL);
+    const changed = entry(collect(column({ [prop]: value }, '200px')), COL);
+    expect(changed.autoMarginStyleHash).not.toBe(before.autoMarginStyleHash);
+    expect(changed.styleHash).toBe(before.styleHash);
+  });
+
+  it('drift that moves only the used values (margins, layout) keeps the digest', () => {
+    const before = entry(collect(column({}, '200px')), COL);
+    const drifted = entry(collect(column({}, '203.5px')), COL);
+    expect(drifted.styleHash).not.toBe(before.styleHash);
+    expect(drifted.autoMarginStyleHash).toBe(before.autoMarginStyleHash);
+  });
+
+  it('a computedStyleMap() whose get() throws on a size adds nothing', () => {
+    const body = column({}, '200px');
+    const col = body.children[0] as FakeEl & { computedStyleMap(): unknown };
+    col.computedStyleMap = () => ({
+      get: (prop: string) => {
+        if (prop === 'flex-shrink') throw new TypeError(`Invalid propertyName: ${prop}`);
+        return typed(prop.startsWith('margin') ? 'auto' : '0px');
+      },
+    });
+    expect(entry(collect(body), COL)).not.toHaveProperty('autoMarginStyleHash');
+  });
+
+  it('an element without an auto margin is still written as before, whatever its sizes', () => {
+    const plain = (maxWidth: string) => {
+      const body = column({ 'margin-left': '0px', 'margin-right': '0px', 'max-width': maxWidth }, '0px');
+      return entry(collect(body), COL);
+    };
+    expect(plain('600px')).not.toHaveProperty('autoMarginStyleHash');
+    expect(plain('594px')).toEqual(plain('600px'));
+  });
+});

@@ -179,37 +179,55 @@ function collectElementMap(doc, win, maxElements, ignoreSelectors = [], idAttrib
     // computedStyleMap() keeps the keyword. In a browser without it nothing is
     // added, and styleHash alone is compared, as before.
     var MARGIN_SIDES = ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'];
-    function autoMarginSides(el) {
-        var sides = [];
+    // The used auto margin is the space the element's box leaves, so a change to
+    // its own size used to show through it (`max-width: 600px` → 594px on a
+    // column centred with `margin: 0 auto`). With the margin recorded as `auto`,
+    // these are compared instead, as Typed OM computes them: percentages and
+    // keywords as written, lengths in px (checked in Chromium), not where
+    // layout put the box, so drifted text moves none of them.
+    var SIZING_PROPS = [
+        'width', 'min-width', 'max-width', 'height', 'min-height', 'max-height',
+        'box-sizing', 'flex-basis', 'flex-grow', 'flex-shrink',
+    ];
+    // The auto sides and the sizing values, or null when no margin is auto or
+    // Typed OM is missing or throws.
+    function autoMarginReading(el) {
         if (typeof el.computedStyleMap !== 'function')
-            return sides;
+            return null;
         try {
             var computed = el.computedStyleMap();
+            var sides = [];
             for (var m = 0; m < MARGIN_SIDES.length; m++) {
                 if (String(computed.get(MARGIN_SIDES[m])) === 'auto')
                     sides.push(MARGIN_SIDES[m]);
             }
+            if (sides.length === 0)
+                return null;
+            var sizing = [];
+            for (var s = 0; s < SIZING_PROPS.length; s++) {
+                sizing.push(SIZING_PROPS[s] + ':' + String(computed.get(SIZING_PROPS[s])));
+            }
+            return { sides: sides, sizing: sizing };
         }
         catch (e) {
-            return [];
+            return null;
         }
-        return sides;
     }
-    // The style digest with each auto side recorded as `auto`; null when no
-    // margin is auto, or when the computed styles could not all be read.
-    // styleHash stays the used-value digest, so maps captured before still
-    // compare with it.
+    // The style digest with each auto side recorded as `auto` and the sizing
+    // values added; null when no margin is auto, or when the computed styles
+    // could not all be read. styleHash stays the used-value digest, so maps
+    // captured before still compare with it.
     function autoMarginDigest(el, parts) {
         if (parts.length !== STYLE_PROPS.length)
             return null;
-        var sides = autoMarginSides(el);
-        if (sides.length === 0)
+        var reading = autoMarginReading(el);
+        if (reading === null)
             return null;
         var autoParts = [];
         for (var i = 0; i < STYLE_PROPS.length; i++) {
-            autoParts.push(sides.indexOf(STYLE_PROPS[i]) >= 0 ? STYLE_PROPS[i] + ':auto' : parts[i]);
+            autoParts.push(reading.sides.indexOf(STYLE_PROPS[i]) >= 0 ? STYLE_PROPS[i] + ':auto' : parts[i]);
         }
-        return fnv1a(autoParts.join(';'));
+        return fnv1a(autoParts.concat(reading.sizing).join(';'));
     }
     function visit(el) {
         var rect = el.getBoundingClientRect();

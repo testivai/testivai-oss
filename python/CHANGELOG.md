@@ -15,5 +15,5 @@ entries here: see the `python-v0.2.0` tag.
 
 ### Changed
 
-- The generated element-map collector (`element_map.js`) adds `autoMarginStyleHash` to an element with an `auto` margin: the style digest with each auto side recorded as `auto` rather than its used px value (the free space it absorbs), so a margin that only took up drifted text no longer reads as restyled. `styleHash` is unchanged, and so is every element without an auto margin. See `@testivai/witness`'s changelog.
+- The generated element-map collector (`element_map.js`) adds `autoMarginStyleHash` to an element with an `auto` margin: the style digest with each auto side recorded as `auto` rather than its used px value (the free space it absorbs), plus the element's sizing properties as CSS Typed OM computes them, so a margin that only took up drifted text no longer reads as restyled while a resized centred element still does. `styleHash` is unchanged, and so is every element without an auto margin. See `@testivai/witness`'s changelog.
 - `metadata.json` is written whole for each capture (`name`, then `environment` and `health` when observed); it was not written before. A `health` block from an earlier run cannot survive a run that could not check.
