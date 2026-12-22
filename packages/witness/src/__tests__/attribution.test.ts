@@ -48,6 +48,24 @@ describe('parseElementMap', () => {
     expect(parseElementMap({})).toEqual([]);
     expect(parseElementMap('x')).toEqual([]);
   });
+
+  it('keeps the path, the rect and styleHash only; an absent or non-string styleHash reads as empty', () => {
+    expect(
+      parseElementMap([
+        { path: 'body', x: 1, y: 2, width: 3, height: 4, styleHash: 'abcd1234', extra: true },
+        { path: 'body > a', x: 0, y: 0, width: 5, height: 5 },
+        { path: 'body > b', x: 0, y: 0, width: 5, height: 5, styleHash: 42 },
+        { path: 'body > c', x: '0', y: 0, width: 5, height: 5 },
+        { path: 7, x: 0, y: 0, width: 5, height: 5 },
+        null,
+        0,
+      ]),
+    ).toEqual([
+      { path: 'body', x: 1, y: 2, width: 3, height: 4, styleHash: 'abcd1234' },
+      { path: 'body > a', x: 0, y: 0, width: 5, height: 5, styleHash: '' },
+      { path: 'body > b', x: 0, y: 0, width: 5, height: 5, styleHash: '' },
+    ]);
+  });
 });
 
 describe('attributeRegions', () => {
@@ -211,6 +229,17 @@ describe('compareStyleHashes', () => {
     const map = [bounds('body > h1', 'aaaa1111')];
     expect(compareStyleHashes([], map)).toEqual({ status: 'unavailable', changed: [] });
     expect(compareStyleHashes(map, [])).toEqual({ status: 'unavailable', changed: [] });
+  });
+
+  it('lists the changed paths in the candidate map\'s order, skipping paths only one side has', () => {
+    const baseline = [bounds('body > c', 'cccc3333'), bounds('body > a', 'aaaa1111'), bounds('body > b', 'bbbb2222')];
+    const candidate = [
+      bounds('body > a', 'aaaa9999'),
+      bounds('body > new', 'eeee5555'),
+      bounds('body > b', 'bbbb2222'),
+      bounds('body > c', 'cccc9999'),
+    ];
+    expect(compareStyleHashes(baseline, candidate)).toEqual({ status: 'mismatch', changed: ['body > a', 'body > c'] });
   });
 });
 

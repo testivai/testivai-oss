@@ -127,6 +127,17 @@ describe('explainHeightChange', () => {
     );
   });
 
+  it('a page shift of 0 px places nothing: read as no shift', () => {
+    expect(explainHeightChange(taller, { dom: changedDom, pageShift: { dy: 0, belowY: 100 } })).toBe(explainHeightChange(taller, { dom: changedDom }));
+    expect(explainHeightChange(taller, { pageShift: { dy: 0, belowY: 100 } })).toBe(explainHeightChange(taller));
+  });
+
+  it('a page shift without DOM data places the change, with no claim about the DOM', () => {
+    expect(explainHeightChange(taller, { pageShift: { dy: 190, belowY: 40 } })).toBe(
+      'everything below y=40 moved down 190 px, so look above that line; every pixel of the added band at the bottom counts as changed',
+    );
+  });
+
   it('without DOM data or a page shift, it does not guess where', () => {
     expect(explainHeightChange(taller)).toBe('every pixel of the added band at the bottom counts as changed, but the change itself can be anywhere on the page');
     expect(explainHeightChange(taller, { dom: null, pageShift: null })).toBe(explainHeightChange(taller));
