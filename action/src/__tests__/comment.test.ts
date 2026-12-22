@@ -255,7 +255,7 @@ describe('buildComment', () => {
           }),
         );
         expect(comment).toContain(
-          '> **Size changed — page grew 5 px** (baseline 1280×871 → current 1280×876): no elements were added or removed, so the same content is laid out taller (often fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed. Compare the images before approving.',
+          '> **Size changed — page grew 5 px** (baseline 1280×871 → current 1280×876): no elements were added or removed, so the same content is laid out taller (a change to sizes such as width, height or flex-basis, which the style check does not compare, or fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed. Compare the images before approving.',
         );
         expect(comment).not.toMatch(/content was added|DOM unchanged|likely render noise/);
       });

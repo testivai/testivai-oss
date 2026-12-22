@@ -96,15 +96,31 @@ describe('explainHeightChange', () => {
     expect(text).not.toMatch(NEVER);
   });
 
-  it('an identical DOM with matching styles is the same content laid out differently, often another machine', () => {
+  it('an identical DOM with matching styles is the same content laid out differently: a size change or another machine', () => {
     const text = explainHeightChange(
       { baseline: { width: 1280, height: 871 }, candidate: { width: 1280, height: 876 } },
       { dom: { changed: false, styleCheck: 'match' } },
     );
     expect(text).toBe(
-      'no elements were added or removed, so the same content is laid out taller (often fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed',
+      'no elements were added or removed, so the same content is laid out taller (a change to sizes such as width, height or flex-basis, which the style check does not compare, or fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed',
     );
     expect(text).not.toMatch(NEVER);
+  });
+
+  // agent-visual-benchmark, study 2: `.row-cols-2 > * { width: 50% }` became
+  // 25%, which squeezed a product grid on a phone viewport and made the page
+  // 10 px taller, DOM identical. The style check does not compare sizes, so
+  // the styles matched, and "often fonts or rendering that differ between
+  // machines" led all three agent runs to blame the (really drifted) baseline
+  // and change nothing.
+  it('a width regression (identical DOM, matching styles) says sizes are not compared, not "often fonts or rendering"', () => {
+    const text = explainHeightChange(
+      { baseline: { width: 390, height: 2210 }, candidate: { width: 390, height: 2220 } },
+      { dom: { changed: false, styleCheck: 'match' } },
+    );
+    expect(text).toMatch(/\bwidth\b.*which the style check does not compare/);
+    expect(text).toContain('fonts or rendering that differ between machines');
+    expect(text).not.toMatch(/often fonts or rendering/);
   });
 
   it('an identical DOM with changed styles is restyled, not content', () => {
@@ -122,7 +138,7 @@ describe('explainHeightChange', () => {
 
   it('an identical DOM with a page shift says both', () => {
     expect(explainHeightChange(taller, { dom: { changed: false, styleCheck: 'match' }, pageShift: { dy: 190, belowY: 40 } })).toBe(
-      'no elements were added or removed, so the same content is laid out taller (often fonts or rendering that differ between machines); ' +
+      'no elements were added or removed, so the same content is laid out taller (a change to sizes such as width, height or flex-basis, which the style check does not compare, or fonts or rendering that differ between machines); ' +
         'everything below y=40 moved down 190 px, so look above that line; every pixel of the added band at the bottom counts as changed',
     );
   });

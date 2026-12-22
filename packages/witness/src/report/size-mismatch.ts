@@ -95,8 +95,10 @@ export interface HeightChangeContext {
  * - a DOM change says what changed (the summary), not where;
  * - an identical DOM means no elements were added or removed: the same
  *   content laid out taller or shorter, by restyled elements when the
- *   computed styles differ, otherwise often fonts or rendering that differ
- *   between machines (and a stylesheet change when styles were not compared).
+ *   computed styles differ; when they match, a size change (which the style
+ *   check does not compare) or fonts or rendering that differ between
+ *   machines; and a stylesheet change of any kind when styles were not
+ *   compared.
  */
 export function explainHeightChange(sm: SizeMismatchInfo, context: HeightChangeContext = {}): string {
   const grew = sm.candidate.height > sm.baseline.height;
@@ -110,8 +112,15 @@ export function explainHeightChange(sm: SizeMismatchInfo, context: HeightChangeC
 /** What an identical DOM says about a height change, by the style check's verdict. */
 function identicalDomReading(styleCheck: 'match' | 'mismatch' | 'unavailable' | undefined, taller: string): string {
   if (styleCheck === 'mismatch') return `no elements were added or removed, so restyled elements lay the same content out ${taller}`;
+  // Matching styles do not rule out a size change: the style check compares
+  // no sizes (a width, height or flex-basis in px moves with drifted text,
+  // so it would read every machine change as a restyle). Name both causes.
   if (styleCheck === 'match') {
-    return `no elements were added or removed, so the same content is laid out ${taller} (often fonts or rendering that differ between machines)`;
+    return (
+      `no elements were added or removed, so the same content is laid out ${taller} ` +
+      '(a change to sizes such as width, height or flex-basis, which the style check does not compare, ' +
+      'or fonts or rendering that differ between machines)'
+    );
   }
   return (
     `no elements were added or removed, so the same content is laid out ${taller} ` +

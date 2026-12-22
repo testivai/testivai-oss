@@ -1281,7 +1281,7 @@ describe('@testivai/mcp verdictFor with a size mismatch', () => {
       }),
     ).toBe(
       'changed (7.49% pixels differ) — page shrank 190 px (baseline 1280×2538 → current 1280×2348) with an identical DOM: ' +
-        'no elements were added or removed, so the same content is laid out shorter (often fonts or rendering that differ between machines); ' +
+        'no elements were added or removed, so the same content is laid out shorter (a change to sizes such as width, height or flex-basis, which the style check does not compare, or fonts or rendering that differ between machines); ' +
         'every pixel of the missing band at the bottom counts as changed; compare the images (get_diff) before approving',
     );
   });
@@ -1391,7 +1391,7 @@ describe('@testivai/mcp explainSnapshot with a size mismatch', () => {
     expect(e.guidance[0]).toBe(
       'The current capture is 1280×796, the baseline 1280×786: page grew 10 px. The two were padded to the larger size, ' +
         'so diffPercent, the regions and the diff image describe the added band before anything else. ' +
-        'No elements were added or removed, so the same content is laid out taller (often fonts or rendering that differ between machines); ' +
+        'No elements were added or removed, so the same content is laid out taller (a change to sizes such as width, height or flex-basis, which the style check does not compare, or fonts or rendering that differ between machines); ' +
         'every pixel of the added band at the bottom counts as changed.',
     );
     expect(e.guidance.join(' ')).not.toMatch(/content was added|below the baseline's height|read the DOM summary|likely render noise/i);
