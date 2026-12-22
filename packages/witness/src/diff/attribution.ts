@@ -55,30 +55,27 @@ export interface PageShift {
   count: number;
 }
 
+/** An entry with a string path and a numeric rect (styleHash is optional). */
+function hasPathAndRect(item: unknown): item is ElementMapEntry {
+  if (!item || typeof item !== 'object') return false;
+  const e = item as Record<string, unknown>;
+  return typeof e.path === 'string' && ['x', 'y', 'width', 'height'].every((k) => typeof e[k] === 'number');
+}
+
 /** Parse an element map, dropping malformed entries. Never throws. */
 export function parseElementMap(raw: unknown): ElementMapEntry[] {
   if (!Array.isArray(raw)) return [];
   const out: ElementMapEntry[] = [];
   for (const item of raw) {
-    if (
-      item &&
-      typeof item === 'object' &&
-      typeof (item as ElementMapEntry).path === 'string' &&
-      typeof (item as ElementMapEntry).x === 'number' &&
-      typeof (item as ElementMapEntry).y === 'number' &&
-      typeof (item as ElementMapEntry).width === 'number' &&
-      typeof (item as ElementMapEntry).height === 'number'
-    ) {
-      const e = item as ElementMapEntry;
-      out.push({
-        path: e.path,
-        x: e.x,
-        y: e.y,
-        width: e.width,
-        height: e.height,
-        styleHash: typeof e.styleHash === 'string' ? e.styleHash : '',
-      });
-    }
+    if (!hasPathAndRect(item)) continue;
+    out.push({
+      path: item.path,
+      x: item.x,
+      y: item.y,
+      width: item.width,
+      height: item.height,
+      styleHash: typeof item.styleHash === 'string' ? item.styleHash : '',
+    });
   }
   return out;
 }
@@ -233,15 +230,23 @@ export function compareStyleHashes(
   const changed: string[] = [];
   let comparable = 0;
   for (const el of candidateMap) {
-    const b = baselineByPath.get(el.path);
-    if (b === undefined) continue;
-    // An absent digest on either side is missing evidence, not a difference.
-    if (b === '' || el.styleHash === '') continue;
+    const verdict = compareDigests(baselineByPath.get(el.path), el.styleHash);
+    if (verdict === null) continue;
     comparable++;
-    if (b !== el.styleHash) changed.push(el.path);
+    if (verdict === 'changed') changed.push(el.path);
   }
   if (comparable === 0) return { status: 'unavailable', changed: [] };
   return changed.length > 0 ? { status: 'mismatch', changed } : { status: 'match', changed: [] };
+}
+
+/**
+ * One path's two digests: null when they cannot be compared (the path is
+ * on the candidate side only, or a digest is absent: missing evidence, not
+ * a difference).
+ */
+function compareDigests(baseline: string | undefined, candidate: string): 'same' | 'changed' | null {
+  if (baseline === undefined || baseline === '' || candidate === '') return null;
+  return baseline === candidate ? 'same' : 'changed';
 }
 
 /**

@@ -100,30 +100,31 @@ export interface HeightChangeContext {
  */
 export function explainHeightChange(sm: SizeMismatchInfo, context: HeightChangeContext = {}): string {
   const grew = sm.candidate.height > sm.baseline.height;
-  const taller = grew ? 'taller' : 'shorter';
   const band = `every pixel of the ${grew ? 'added' : 'missing'} band at the bottom counts as changed`;
   const { dom, pageShift } = context;
   const parts: string[] = [];
-  if (dom && !dom.changed) {
-    if (dom.styleCheck === 'mismatch') {
-      parts.push(`no elements were added or removed, so restyled elements lay the same content out ${taller}`);
-    } else if (dom.styleCheck === 'match') {
-      parts.push(`no elements were added or removed, so the same content is laid out ${taller} (often fonts or rendering that differ between machines)`);
-    } else {
-      parts.push(
-        `no elements were added or removed, so the same content is laid out ${taller} ` +
-          '(a stylesheet change, or fonts or rendering that differ between machines: styles were not compared)',
-      );
-    }
+  if (dom && !dom.changed) parts.push(identicalDomReading(dom.styleCheck, grew ? 'taller' : 'shorter'));
+  return parts.concat(whereToLook(dom, pageShift, band)).join('; ');
+}
+
+/** What an identical DOM says about a height change, by the style check's verdict. */
+function identicalDomReading(styleCheck: 'match' | 'mismatch' | 'unavailable' | undefined, taller: string): string {
+  if (styleCheck === 'mismatch') return `no elements were added or removed, so restyled elements lay the same content out ${taller}`;
+  if (styleCheck === 'match') {
+    return `no elements were added or removed, so the same content is laid out ${taller} (often fonts or rendering that differ between machines)`;
   }
+  return (
+    `no elements were added or removed, so the same content is laid out ${taller} ` +
+    '(a stylesheet change, or fonts or rendering that differ between machines: styles were not compared)'
+  );
+}
+
+/** Where the change is: placed by a page shift, otherwise anywhere, as the DOM signal allows. */
+function whereToLook(dom: HeightChangeContext['dom'], pageShift: HeightChangeContext['pageShift'], band: string): string[] {
   if (pageShift && pageShift.dy !== 0) {
-    parts.push(`everything below y=${pageShift.belowY} moved ${pageShift.dy > 0 ? 'down' : 'up'} ${Math.abs(pageShift.dy)} px, so look above that line`, band);
-  } else if (dom?.changed) {
-    parts.push('the DOM summary says what changed', `${band}, but the change itself can be anywhere on the page`);
-  } else if (!dom) {
-    parts.push(`${band}, but the change itself can be anywhere on the page`);
-  } else {
-    parts.push(band);
+    return [`everything below y=${pageShift.belowY} moved ${pageShift.dy > 0 ? 'down' : 'up'} ${Math.abs(pageShift.dy)} px, so look above that line`, band];
   }
-  return parts.join('; ');
+  if (dom?.changed) return ['the DOM summary says what changed', `${band}, but the change itself can be anywhere on the page`];
+  if (!dom) return [`${band}, but the change itself can be anywhere on the page`];
+  return [band];
 }

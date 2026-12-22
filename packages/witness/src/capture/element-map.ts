@@ -120,15 +120,18 @@ export function collectElementMap(
 
   // Anchors (opt-in). Plain attribute names only: anything else could not
   // be written into a selector unescaped.
-  var anchorAttrs: string[] = [];
-  if (idAttributes && idAttributes.length > 0) {
-    for (var a = 0; a < idAttributes.length; a++) {
-      var attrName = idAttributes[a];
-      if (typeof attrName === 'string' && /^[A-Za-z_][A-Za-z0-9_-]*$/.test(attrName) && anchorAttrs.indexOf(attrName) < 0) {
-        anchorAttrs.push(attrName);
+  function plainAttributeNames(names: string[]): string[] {
+    var picked: string[] = [];
+    if (!names) return picked;
+    for (var a = 0; a < names.length; a++) {
+      var attrName = names[a];
+      if (typeof attrName === 'string' && /^[A-Za-z_][A-Za-z0-9_-]*$/.test(attrName) && picked.indexOf(attrName) < 0) {
+        picked.push(attrName);
       }
     }
+    return picked;
   }
+  var anchorAttrs = plainAttributeNames(idAttributes);
   var anchorCounts: Record<string, number> = Object.create(null);
 
   function anchorValue(el: ElementLike, name: string): string | null {
@@ -177,18 +180,11 @@ export function collectElementMap(
     return parts.join(' > ');
   }
 
-  var dpr = win.devicePixelRatio || 1;
-  var scrollX = win.scrollX || 0;
-  var scrollY = win.scrollY || 0;
-  var out: CollectedElement[] = [];
-  var body = doc.body;
-  if (!body) return out;
-
   // Count every value over the whole document (skipped and ignored
   // elements included), so whether a value is unique never depends on
   // which elements the walk below keeps.
-  if (anchorAttrs.length > 0) {
-    var all: ElementLike[] = [body];
+  function countAnchorValues(root: ElementLike): void {
+    var all: ElementLike[] = [root];
     while (all.length > 0) {
       var counted = all.pop() as ElementLike;
       for (var n = 0; n < anchorAttrs.length; n++) {
@@ -202,59 +198,75 @@ export function collectElementMap(
     }
   }
 
-  var stack: ElementLike[] = [body];
-  while (stack.length > 0 && out.length < maxElements) {
-    var el = stack.pop() as ElementLike;
-
-    // The consistency rule: elements covered by ignoreSelectors are
-    // excluded from pixels and the DOM snapshot — they must be excluded
-    // from the element map too (subtree included), or their dynamic
-    // styles would trip the style fingerprint they were meant to escape.
-    var ignored = false;
-    if (ignoreSelectors.length > 0 && typeof el.matches === 'function') {
-      for (var g = 0; g < ignoreSelectors.length; g++) {
-        try {
-          if (el.matches!(ignoreSelectors[g])) { ignored = true; break; }
-        } catch (e) {
-          // invalid selector — never breaks the walk
-        }
-      }
-    }
-    if (ignored) continue; // skip element AND subtree
-
-    var rect = el.getBoundingClientRect();
-    if (rect.width >= 4 && rect.height >= 4) {
-      var styleParts: string[] = [];
-      var hidden = false;
+  // The consistency rule: elements covered by ignoreSelectors are
+  // excluded from pixels and the DOM snapshot — they must be excluded
+  // from the element map too (subtree included), or their dynamic
+  // styles would trip the style fingerprint they were meant to escape.
+  function isIgnored(el: ElementLike): boolean {
+    if (ignoreSelectors.length === 0 || typeof el.matches !== 'function') return false;
+    for (var g = 0; g < ignoreSelectors.length; g++) {
       try {
-        var cs = win.getComputedStyle(el);
-        for (var p = 0; p < STYLE_PROPS.length; p++) {
-          var value = cs.getPropertyValue(STYLE_PROPS[p]);
-          if (STYLE_PROPS[p] === 'visibility' && value === 'hidden') hidden = true;
-          styleParts.push(STYLE_PROPS[p] + ':' + value);
-        }
+        if (el.matches!(ignoreSelectors[g])) return true;
       } catch (e) {
-        // styleHash stays a digest of the empty string — still deterministic
-      }
-      // visibility:hidden elements paint no pixels, so their style changes
-      // can never explain a pixel diff — keep them out of the map. Their
-      // CHILDREN may override visibility, so the subtree still walks.
-      if (!hidden) {
-        out.push({
-          path: pathOf(el, body),
-          x: Math.round((rect.x + scrollX) * dpr),
-          y: Math.round((rect.y + scrollY) * dpr),
-          width: Math.round(rect.width * dpr),
-          height: Math.round(rect.height * dpr),
-          styleHash: fnv1a(styleParts.join(';')),
-        });
+        // invalid selector — never breaks the walk
       }
     }
-    // Push children in reverse so the walk stays document-ordered
-    for (var c = el.children.length - 1; c >= 0; c--) {
-      stack.push(el.children[c]);
+    return false;
+  }
+
+  function styleOf(el: ElementLike): { hash: string; hidden: boolean } {
+    var styleParts: string[] = [];
+    var hidden = false;
+    try {
+      var cs = win.getComputedStyle(el);
+      for (var p = 0; p < STYLE_PROPS.length; p++) {
+        var value = cs.getPropertyValue(STYLE_PROPS[p]);
+        if (STYLE_PROPS[p] === 'visibility' && value === 'hidden') hidden = true;
+        styleParts.push(STYLE_PROPS[p] + ':' + value);
+      }
+    } catch (e) {
+      // styleHash stays a digest of the empty string — still deterministic
+    }
+    return { hash: fnv1a(styleParts.join(';')), hidden: hidden };
+  }
+
+  function visit(el: ElementLike): void {
+    var rect = el.getBoundingClientRect();
+    if (!(rect.width >= 4 && rect.height >= 4)) return;
+    var style = styleOf(el);
+    // visibility:hidden elements paint no pixels, so their style changes
+    // can never explain a pixel diff — keep them out of the map. Their
+    // CHILDREN may override visibility, so the subtree still walks.
+    if (style.hidden) return;
+    out.push({
+      path: pathOf(el, body),
+      x: Math.round((rect.x + scrollX) * dpr),
+      y: Math.round((rect.y + scrollY) * dpr),
+      width: Math.round(rect.width * dpr),
+      height: Math.round(rect.height * dpr),
+      styleHash: style.hash,
+    });
+  }
+
+  function walk(root: ElementLike): void {
+    var stack: ElementLike[] = [root];
+    while (stack.length > 0 && out.length < maxElements) {
+      var el = stack.pop() as ElementLike;
+      if (isIgnored(el)) continue; // skip element AND subtree
+      visit(el);
+      // Push children in reverse so the walk stays document-ordered
+      for (var c = el.children.length - 1; c >= 0; c--) stack.push(el.children[c]);
     }
   }
+
+  var dpr = win.devicePixelRatio || 1;
+  var scrollX = win.scrollX || 0;
+  var scrollY = win.scrollY || 0;
+  var out: CollectedElement[] = [];
+  var body = doc.body;
+  if (!body) return out;
+  if (anchorAttrs.length > 0) countAnchorValues(body);
+  walk(body);
   return out;
 }
 
