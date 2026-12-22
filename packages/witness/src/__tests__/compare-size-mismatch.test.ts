@@ -424,7 +424,7 @@ describe('report verdict for a height change', () => {
     );
     expect(v).toBe(
       'Size changed — page grew 5 px (baseline 1280×871 → current 1280×876); DOM identical: ' +
-        'no elements were added or removed, so the same content is laid out taller (a change to sizes such as width, height or flex-basis, which the style check does not compare, or fonts or rendering that differ between machines); ' +
+        'no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines); ' +
         'every pixel of the added band at the bottom counts as changed. Compare the images before approving.',
     );
     expect(v).not.toMatch(/content was added|below the baseline's height/);

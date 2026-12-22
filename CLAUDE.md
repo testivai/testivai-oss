@@ -338,8 +338,8 @@ height change is read with the DOM signal and the page shift: the padded band at
 bottom is the new height, not where the change is (a banner inserted near the top grows
 the page too), so `pageShift` places it, `dom.summary` says what changed, and an identical
 DOM is the same content laid out taller or shorter (restyled; or, with matching styles, a
-size change the style check does not compare, or fonts and rendering that differ between
-machines), never content added or removed. A width change is almost always
+change the style check does not compare, such as a size or `::before`/`::after` content,
+or fonts and rendering that differ between machines), never content added or removed. A width change is almost always
 the viewport or device scale factor, not the page. Word it that way (`describeSizeChange` /
 `explainHeightChange` / `formatSizeMismatch` in `packages/witness/src/report/size-mismatch.ts`,
 shared by the report, MCP and the action).

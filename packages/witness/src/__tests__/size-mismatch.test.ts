@@ -102,7 +102,7 @@ describe('explainHeightChange', () => {
       { dom: { changed: false, styleCheck: 'match' } },
     );
     expect(text).toBe(
-      'no elements were added or removed, so the same content is laid out taller (a change to sizes such as width, height or flex-basis, which the style check does not compare, or fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed',
+      'no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed',
     );
     expect(text).not.toMatch(NEVER);
   });
@@ -118,9 +118,19 @@ describe('explainHeightChange', () => {
       { baseline: { width: 390, height: 2210 }, candidate: { width: 390, height: 2220 } },
       { dom: { changed: false, styleCheck: 'match' } },
     );
-    expect(text).toMatch(/\bwidth\b.*which the style check does not compare/);
+    expect(text).toMatch(/the style check does not compare, such as width\b/);
     expect(text).toContain('fonts or rendering that differ between machines');
     expect(text).not.toMatch(/often fonts or rendering/);
+  });
+
+  // Sizes are not the only thing the check skips: a ::after block, a gap or
+  // white-space grows a page with every compared style the same. The reading
+  // gives sizes as examples, not as the only other cause.
+  it('matching styles name sizes as examples of what is not compared, with pseudo-element content', () => {
+    const text = explainHeightChange(taller, { dom: { changed: false, styleCheck: 'match' } });
+    expect(text).toContain('a change the style check does not compare, such as');
+    expect(text).toContain('::before/::after content');
+    expect(text).not.toMatch(/a change to sizes/);
   });
 
   it('an identical DOM with changed styles is restyled, not content', () => {
@@ -138,7 +148,7 @@ describe('explainHeightChange', () => {
 
   it('an identical DOM with a page shift says both', () => {
     expect(explainHeightChange(taller, { dom: { changed: false, styleCheck: 'match' }, pageShift: { dy: 190, belowY: 40 } })).toBe(
-      'no elements were added or removed, so the same content is laid out taller (a change to sizes such as width, height or flex-basis, which the style check does not compare, or fonts or rendering that differ between machines); ' +
+      'no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines); ' +
         'everything below y=40 moved down 190 px, so look above that line; every pixel of the added band at the bottom counts as changed',
     );
   });

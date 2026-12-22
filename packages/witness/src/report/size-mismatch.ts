@@ -112,13 +112,15 @@ export function explainHeightChange(sm: SizeMismatchInfo, context: HeightChangeC
 /** What an identical DOM says about a height change, by the style check's verdict. */
 function identicalDomReading(styleCheck: 'match' | 'mismatch' | 'unavailable' | undefined, taller: string): string {
   if (styleCheck === 'mismatch') return `no elements were added or removed, so restyled elements lay the same content out ${taller}`;
-  // Matching styles do not rule out a size change: the style check compares
-  // no sizes (a width, height or flex-basis in px moves with drifted text,
-  // so it would read every machine change as a restyle). Name both causes.
+  // Matching styles do not rule out a stylesheet change: the style check
+  // compares no used sizes (a width, height or flex-basis in px moves with
+  // drifted text, so it would read every machine change as a restyle), nor
+  // gap, white-space or pseudo-element content. Sizes are examples, not the
+  // only other cause.
   if (styleCheck === 'match') {
     return (
       `no elements were added or removed, so the same content is laid out ${taller} ` +
-      '(a change to sizes such as width, height or flex-basis, which the style check does not compare, ' +
+      '(a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, ' +
       'or fonts or rendering that differ between machines)'
     );
   }
