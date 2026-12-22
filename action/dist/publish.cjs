@@ -525,62 +525,89 @@ function formatDiffPercent(snapshot) {
   const value = snapshot.diffPercent ?? snapshot.diffPercentage ?? 0;
   return value.toFixed(2);
 }
+function plural3(n, word) {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+function lastSelectorPart(selector) {
+  return selector.split(" > ").slice(-1)[0];
+}
 function renderDomHintMarkdown(snapshot, include = {}) {
-  const lines = [];
-  const { size: withSize = true, identicalDom: withIdenticalDom = true } = include;
-  const size = withSize ? snapshot.sizeMismatch : void 0;
+  const size = include.size === false ? void 0 : snapshot.sizeMismatch;
+  const withIdenticalDom = include.identicalDom !== false;
   const heightChange = Boolean(size && sizeMismatchKind(size) === "height");
-  if (size) {
-    const change = `**Size changed \u2014 ${describeSizeChange(size)}** (${formatSizes(size)})`;
-    if (!heightChange) {
-      lines.push(`> ${change}, so this is not a page change; the diff is on a padded canvas and does not describe the page. Re-capture at the baseline's viewport and device scale, or re-baseline if the new size is intended.`);
-    } else {
-      const identical = Boolean(snapshot.dom && !snapshot.dom.changed);
-      const closing = identical ? "Compare the images before approving." : "Compare the images and confirm the change is intended before approving.";
-      lines.push(`> ${change}: ${explainHeightChange(size, { dom: snapshot.dom, pageShift: snapshot.pageShift })}. ${closing}`);
-    }
-  }
-  const styleChanges = snapshot.dom?.styleCheck === "mismatch" ? snapshot.dom.styleChanges : void 0;
-  const styleOnly = Boolean(styleChanges && !snapshot.dom?.changed);
-  if (styleOnly && styleChanges) {
-    const n = styleChanges.count;
-    const first = styleChanges.elements[0];
-    const el = first ? ` (\`${first.split(" > ").slice(-1)[0]}\`${n > 1 ? ", \u2026" : ""})` : "";
-    lines.push(`> **Style-only change \u2014 real, not noise** \u2014 ${n} element${n === 1 ? "" : "s"} restyled with identical DOM${el}.`);
-  }
-  if (snapshot.pageShift && !(heightChange && snapshot.pageShift.dy !== 0)) {
-    const p = snapshot.pageShift;
-    lines.push(`> **Layout shift** \u2014 everything below y=${p.belowY} moved ${p.dy > 0 ? "down" : "up"} ${Math.abs(p.dy)}px (${p.count} elements together). Look *above* that line for inserted/removed content.`);
-  }
-  if (snapshot.dom && !styleOnly) {
-    if (snapshot.dom.noiseHint && (size || !withIdenticalDom)) {
-    } else if (snapshot.dom.noiseHint) {
-      if (snapshot.dom.styleCheck === "match") {
-        const shape = diffShape({ ...snapshot, diffPercent: snapshot.diffPercent ?? snapshot.diffPercentage });
-        if (shape.kind === "concentrated") {
-          lines.push(`> **DOM and styles unchanged, but the diff is concentrated in one area** \u2014 ${describeRegions(shape)}: a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). Compare the images before approving.`);
-        } else if (shape.kind === "large") {
-          lines.push(`> **DOM and styles unchanged, but the diff is large** \u2014 ${formatDiffPercent(snapshot)}% of pixels differ, spread across the page: more than render noise usually changes (often fonts or rendering that differ between machines). Compare the images before approving.`);
-        } else {
-          lines.push("> **DOM unchanged** \u2014 pixel diff is likely render noise (anti-aliasing, font hinting). Styles verified unchanged; the diff is small and scattered.");
-        }
-      } else {
-        lines.push("> **DOM unchanged, styles not compared** \u2014 could be render noise or a stylesheet-only change (no comparable style digests on both sides). Compare the images before approving.");
-      }
-    } else {
-      const s = snapshot.dom.summary;
-      if (s) {
-        const parts = [];
-        if (s.added > 0) parts.push(`${s.added} added`);
-        if (s.removed > 0) parts.push(`${s.removed} removed`);
-        if (s.attributeChanges > 0) parts.push(`${s.attributeChanges} attribute change${s.attributeChanges === 1 ? "" : "s"}`);
-        if (s.textChanges) parts.push(`${s.textChanges} text change${s.textChanges === 1 ? "" : "s"}`);
-        const alsoRestyled = styleChanges ? ` Computed styles also changed on ${styleChanges.count} element${styleChanges.count === 1 ? "" : "s"} (${styleChanges.elements.slice(0, 3).map((p) => `\`${p.split(" > ").slice(-1)[0]}\``).join(", ")}${styleChanges.count > 3 ? ", \u2026" : ""}).` : "";
-        lines.push(`> **DOM changed** \u2014 ${parts.join(", ") || "structural difference"}.${alsoRestyled}`);
-      }
-    }
-  }
+  const styleOnly = styleOnlyChange(snapshot);
+  const lines = [
+    sizeChangeLine(snapshot, size),
+    styleOnly && styleOnlyLine(styleOnly),
+    pageShiftLine(snapshot, heightChange),
+    // A style-only change is the DOM reading.
+    styleOnly ? void 0 : domLine(snapshot, !size && withIdenticalDom)
+  ].filter((line) => Boolean(line));
   return lines.length > 0 ? lines.join("\n") + "\n\n" : "";
+}
+function sizeChangeLine(snapshot, size) {
+  if (!size) return void 0;
+  const change = `**Size changed \u2014 ${describeSizeChange(size)}** (${formatSizes(size)})`;
+  if (sizeMismatchKind(size) !== "height") {
+    return `> ${change}, so this is not a page change; the diff is on a padded canvas and does not describe the page. Re-capture at the baseline's viewport and device scale, or re-baseline if the new size is intended.`;
+  }
+  const identical = Boolean(snapshot.dom && !snapshot.dom.changed);
+  const closing = identical ? "Compare the images before approving." : "Compare the images and confirm the change is intended before approving.";
+  return `> ${change}: ${explainHeightChange(size, { dom: snapshot.dom, pageShift: snapshot.pageShift })}. ${closing}`;
+}
+function restyledElements(snapshot) {
+  return snapshot.dom?.styleCheck === "mismatch" ? snapshot.dom.styleChanges : void 0;
+}
+function styleOnlyChange(snapshot) {
+  const restyled = restyledElements(snapshot);
+  return restyled && !snapshot.dom?.changed ? restyled : void 0;
+}
+function styleOnlyLine(styleChanges) {
+  const n = styleChanges.count;
+  const first = styleChanges.elements[0];
+  const el = first ? ` (\`${lastSelectorPart(first)}\`${n > 1 ? ", \u2026" : ""})` : "";
+  return `> **Style-only change \u2014 real, not noise** \u2014 ${plural3(n, "element")} restyled with identical DOM${el}.`;
+}
+function pageShiftLine(snapshot, heightChange) {
+  const p = snapshot.pageShift;
+  if (!p || heightChange && p.dy !== 0) return void 0;
+  return `> **Layout shift** \u2014 everything below y=${p.belowY} moved ${p.dy > 0 ? "down" : "up"} ${Math.abs(p.dy)}px (${p.count} elements together). Look *above* that line for inserted/removed content.`;
+}
+function domLine(snapshot, withIdenticalDom) {
+  const dom = snapshot.dom;
+  if (!dom) return void 0;
+  if (!dom.noiseHint) return domChangeLine(dom.summary, restyledElements(snapshot));
+  return withIdenticalDom ? identicalDomLine(snapshot, dom) : void 0;
+}
+function identicalDomLine(snapshot, dom) {
+  if (dom.styleCheck !== "match") {
+    return "> **DOM unchanged, styles not compared** \u2014 could be render noise or a stylesheet-only change (no comparable style digests on both sides). Compare the images before approving.";
+  }
+  const shape = diffShape({ ...snapshot, diffPercent: snapshot.diffPercent ?? snapshot.diffPercentage });
+  if (shape.kind === "concentrated") {
+    return `> **DOM and styles unchanged, but the diff is concentrated in one area** \u2014 ${describeRegions(shape)}: a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). Compare the images before approving.`;
+  }
+  if (shape.kind === "large") {
+    return `> **DOM and styles unchanged, but the diff is large** \u2014 ${formatDiffPercent(snapshot)}% of pixels differ, spread across the page: more than render noise usually changes. It can be fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). Compare the images before approving.`;
+  }
+  return "> **DOM unchanged** \u2014 pixel diff is likely render noise (anti-aliasing, font hinting). Styles verified unchanged; the diff is small and scattered.";
+}
+function domChangeLine(summary, restyled) {
+  if (!summary) return void 0;
+  return `> **DOM changed** \u2014 ${domSummaryParts(summary).join(", ") || "structural difference"}.${alsoRestyled(restyled)}`;
+}
+function domSummaryParts(s) {
+  const parts = [];
+  if (s.added > 0) parts.push(`${s.added} added`);
+  if (s.removed > 0) parts.push(`${s.removed} removed`);
+  if (s.attributeChanges > 0) parts.push(plural3(s.attributeChanges, "attribute change"));
+  if (s.textChanges) parts.push(plural3(s.textChanges, "text change"));
+  return parts;
+}
+function alsoRestyled(restyled) {
+  if (!restyled) return "";
+  const names = restyled.elements.slice(0, 3).map((p) => `\`${lastSelectorPart(p)}\``).join(", ");
+  return ` Computed styles also changed on ${plural3(restyled.count, "element")} (${names}${restyled.count > 3 ? ", \u2026" : ""}).`;
 }
 function renderSnapshotHints(snapshot) {
   return unhealthyCaptureHint(snapshot) + renderEnvironmentAndPageHints(snapshot) + captureWarningsHint(snapshot);
@@ -2592,11 +2619,11 @@ function renderDomHint(snapshot) {
   if (s.removed > 0) parts.push(`${s.removed} removed`);
   if (s.attributeChanges > 0) parts.push(`${s.attributeChanges} attribute change${s.attributeChanges === 1 ? "" : "s"}`);
   if (s.textChanges) parts.push(`${s.textChanges} text change${s.textChanges === 1 ? "" : "s"}`);
-  const alsoRestyled = styleChanges ? ` Computed styles also changed on ${styleChanges.count} element${styleChanges.count === 1 ? "" : "s"}: ${restyled}.` : "";
+  const alsoRestyled2 = styleChanges ? ` Computed styles also changed on ${styleChanges.count} element${styleChanges.count === 1 ? "" : "s"}: ${restyled}.` : "";
   return `
     <div class="dom-hint changed" title="Structural DOM changes detected alongside the pixel diff.">
       <span class="label">DOM changed</span>
-      <span class="summary">\u2014 ${escapeHtml(parts.join(", ") || "structural difference")}.${alsoRestyled}</span>
+      <span class="summary">\u2014 ${escapeHtml(parts.join(", ") || "structural difference")}.${alsoRestyled2}</span>
     </div>`;
 }
 function renderEnvironment(snapshot) {
