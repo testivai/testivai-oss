@@ -12,7 +12,7 @@ import {
   isRenderingDrift,
   snapshotEnvironmentChange,
 } from '../../packages/witness/src/report/environment';
-import type { ResultsData, SnapshotResult } from './types';
+import type { ResultsData, SnapshotDomSignal, SnapshotResult } from './types';
 import { STATUS_CONTEXT } from './status';
 import { captureWarningsHint, unhealthyCaptureHint, unhealthyNewSuffix, unhealthyPassedLines } from './comment-health';
 
@@ -143,6 +143,28 @@ function formatDiffPercent(snapshot: SnapshotResult): string {
   return value.toFixed(2);
 }
 
+/** Which readings renderDomHintMarkdown includes; both by default. */
+interface DomHintInclude {
+  /** The size-change line; without it, heightChange is false and the page-shift line is kept. */
+  size?: boolean;
+  /** The identical-DOM reading (withheld anyway on a size change: the diff is then on a padded canvas). */
+  identicalDom?: boolean;
+}
+
+type SizeMismatch = NonNullable<SnapshotResult['sizeMismatch']>;
+type StyleChanges = NonNullable<SnapshotDomSignal['styleChanges']>;
+type DomSummary = NonNullable<SnapshotDomSignal['summary']>;
+
+/** "1 element", "3 elements". */
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** The last part of an element selector: `h1` for `.hero > h1`. */
+function lastSelectorPart(selector: string): string {
+  return selector.split(' > ').slice(-1)[0];
+}
+
 /**
  * Render the DOM / style verdict inside the <details> body for a changed
  * snapshot, so reviewers see the same signal as the witness HTML report.
@@ -158,94 +180,132 @@ function formatDiffPercent(snapshot: SnapshotResult): string {
  *     not compared, so render noise and a stylesheet-only change are both
  *     still possible. Never call this case noise.
  *
+ * One line per reading, in this order: a size change, a style-only change, a
+ * page shift, then the DOM. Verdict priority mirrors the witness report:
+ * style-only change (real) > page shift (injected content) > structural DOM
+ * change > identical DOM (likely noise only when the styles were compared and
+ * matched).
+ *
  * Returns empty string when the snapshot has no DOM data — better than
  * a confusing "no signal available" line.
  */
-function renderDomHintMarkdown(
-  snapshot: SnapshotResult,
-  include: { size?: boolean; identicalDom?: boolean } = {},
-): string {
-  const lines: string[] = [];
-  const { size: withSize = true, identicalDom: withIdenticalDom = true } = include;
-
-  // A size change first: the diff is on a padded canvas (every padded pixel
-  // counts as changed), so the identical-DOM readings below describe the
-  // padding and are withheld. A height change is read with the DOM signal
-  // and the page shift (explainHeightChange: the band at the bottom is the
-  // new height, not where the change is); a width change is the viewport or
-  // device scale, never the page.
-  const size = withSize ? snapshot.sizeMismatch : undefined;
+function renderDomHintMarkdown(snapshot: SnapshotResult, include: DomHintInclude = {}): string {
+  const size = include.size === false ? undefined : snapshot.sizeMismatch;
+  const withIdenticalDom = include.identicalDom !== false;
   const heightChange = Boolean(size && sizeMismatchKind(size) === 'height');
-  if (size) {
-    const change = `**Size changed — ${describeSizeChange(size)}** (${formatSizes(size)})`;
-    if (!heightChange) {
-      lines.push(`> ${change}, so this is not a page change; the diff is on a padded canvas and does not describe the page. Re-capture at the baseline's viewport and device scale, or re-baseline if the new size is intended.`);
-    } else {
-      const identical = Boolean(snapshot.dom && !snapshot.dom.changed);
-      const closing = identical ? 'Compare the images before approving.' : 'Compare the images and confirm the change is intended before approving.';
-      lines.push(`> ${change}: ${explainHeightChange(size, { dom: snapshot.dom, pageShift: snapshot.pageShift })}. ${closing}`);
-    }
-  }
-
-  // Verdict priority mirrors the witness report: style-only change (real)
-  // > page shift (injected content) > structural DOM change > identical DOM
-  // (likely noise only when the styles were compared and matched).
-  // Style-only only when the DOM is unchanged: a class or style attribute
-  // change restyles elements too, and is reported as a DOM change below.
-  const styleChanges = snapshot.dom?.styleCheck === 'mismatch' ? snapshot.dom.styleChanges : undefined;
-  const styleOnly = Boolean(styleChanges && !snapshot.dom?.changed);
-  if (styleOnly && styleChanges) {
-    const n = styleChanges.count;
-    const first = styleChanges.elements[0];
-    const el = first ? ` (\`${first.split(' > ').slice(-1)[0]}\`${n > 1 ? ', …' : ''})` : '';
-    lines.push(`> **Style-only change — real, not noise** — ${n} element${n === 1 ? '' : 's'} restyled with identical DOM${el}.`);
-  }
-
-  // A height change's line above already places a page shift.
-  if (snapshot.pageShift && !(heightChange && snapshot.pageShift.dy !== 0)) {
-    const p = snapshot.pageShift;
-    lines.push(`> **Layout shift** — everything below y=${p.belowY} moved ${p.dy > 0 ? 'down' : 'up'} ${Math.abs(p.dy)}px (${p.count} elements together). Look *above* that line for inserted/removed content.`);
-  }
-
-  if (snapshot.dom && !styleOnly) {
-    if (snapshot.dom.noiseHint && (size || !withIdenticalDom)) {
-      // Identical DOM on a padded canvas: the size line above says it all.
-    } else if (snapshot.dom.noiseHint) {
-      // An identical DOM rules out a stylesheet-only change only when the
-      // computed styles were compared too. 'unavailable' and a missing
-      // styleCheck (older results.json) mean they were not: unknown, not noise.
-      if (snapshot.dom.styleCheck === 'match') {
-        const shape = diffShape({ ...snapshot, diffPercent: snapshot.diffPercent ?? snapshot.diffPercentage });
-        if (shape.kind === 'concentrated') {
-          lines.push(`> **DOM and styles unchanged, but the diff is concentrated in one area** — ${describeRegions(shape)}: a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). Compare the images before approving.`);
-        } else if (shape.kind === 'large') {
-          lines.push(`> **DOM and styles unchanged, but the diff is large** — ${formatDiffPercent(snapshot)}% of pixels differ, spread across the page: more than render noise usually changes (often fonts or rendering that differ between machines). Compare the images before approving.`);
-        } else {
-          lines.push('> **DOM unchanged** — pixel diff is likely render noise (anti-aliasing, font hinting). Styles verified unchanged; the diff is small and scattered.');
-        }
-      } else {
-        lines.push('> **DOM unchanged, styles not compared** — could be render noise or a stylesheet-only change (no comparable style digests on both sides). Compare the images before approving.');
-      }
-    } else {
-      const s = snapshot.dom.summary;
-      if (s) {
-        const parts: string[] = [];
-        if (s.added > 0) parts.push(`${s.added} added`);
-        if (s.removed > 0) parts.push(`${s.removed} removed`);
-        if (s.attributeChanges > 0) parts.push(`${s.attributeChanges} attribute change${s.attributeChanges === 1 ? '' : 's'}`);
-        if (s.textChanges) parts.push(`${s.textChanges} text change${s.textChanges === 1 ? '' : 's'}`);
-        const alsoRestyled = styleChanges
-          ? ` Computed styles also changed on ${styleChanges.count} element${styleChanges.count === 1 ? '' : 's'} (${styleChanges.elements
-              .slice(0, 3)
-              .map((p) => `\`${p.split(' > ').slice(-1)[0]}\``)
-              .join(', ')}${styleChanges.count > 3 ? ', …' : ''}).`
-          : '';
-        lines.push(`> **DOM changed** — ${parts.join(', ') || 'structural difference'}.${alsoRestyled}`);
-      }
-    }
-  }
-
+  const styleOnly = styleOnlyChange(snapshot);
+  const lines = [
+    sizeChangeLine(snapshot, size),
+    styleOnly && styleOnlyLine(styleOnly),
+    pageShiftLine(snapshot, heightChange),
+    // A style-only change is the DOM reading.
+    styleOnly ? undefined : domLine(snapshot, !size && withIdenticalDom),
+  ].filter((line): line is string => Boolean(line));
   return lines.length > 0 ? lines.join('\n') + '\n\n' : '';
+}
+
+/**
+ * A size change first: the diff is on a padded canvas (every padded pixel
+ * counts as changed), so the identical-DOM readings are withheld. A height
+ * change is read with the DOM signal and the page shift (explainHeightChange:
+ * the band at the bottom is the new height, not where the change is); a width
+ * change is the viewport or device scale, never the page.
+ */
+function sizeChangeLine(snapshot: SnapshotResult, size: SizeMismatch | undefined): string | undefined {
+  if (!size) return undefined;
+  const change = `**Size changed — ${describeSizeChange(size)}** (${formatSizes(size)})`;
+  if (sizeMismatchKind(size) !== 'height') {
+    return `> ${change}, so this is not a page change; the diff is on a padded canvas and does not describe the page. Re-capture at the baseline's viewport and device scale, or re-baseline if the new size is intended.`;
+  }
+  const identical = Boolean(snapshot.dom && !snapshot.dom.changed);
+  const closing = identical ? 'Compare the images before approving.' : 'Compare the images and confirm the change is intended before approving.';
+  return `> ${change}: ${explainHeightChange(size, { dom: snapshot.dom, pageShift: snapshot.pageShift })}. ${closing}`;
+}
+
+/** The restyled elements, when the style check found a mismatch. */
+function restyledElements(snapshot: SnapshotResult): StyleChanges | undefined {
+  return snapshot.dom?.styleCheck === 'mismatch' ? snapshot.dom.styleChanges : undefined;
+}
+
+/**
+ * The restyled elements of a style-only change, or undefined. Style-only only
+ * when the DOM is unchanged: a class or style attribute change restyles
+ * elements too, and is reported as a DOM change.
+ */
+function styleOnlyChange(snapshot: SnapshotResult): StyleChanges | undefined {
+  const restyled = restyledElements(snapshot);
+  return restyled && !snapshot.dom?.changed ? restyled : undefined;
+}
+
+function styleOnlyLine(styleChanges: StyleChanges): string {
+  const n = styleChanges.count;
+  const first = styleChanges.elements[0];
+  const el = first ? ` (\`${lastSelectorPart(first)}\`${n > 1 ? ', …' : ''})` : '';
+  return `> **Style-only change — real, not noise** — ${plural(n, 'element')} restyled with identical DOM${el}.`;
+}
+
+/** The page shift, unless a height change's line already places it. */
+function pageShiftLine(snapshot: SnapshotResult, heightChange: boolean): string | undefined {
+  const p = snapshot.pageShift;
+  if (!p || (heightChange && p.dy !== 0)) return undefined;
+  return `> **Layout shift** — everything below y=${p.belowY} moved ${p.dy > 0 ? 'down' : 'up'} ${Math.abs(p.dy)}px (${p.count} elements together). Look *above* that line for inserted/removed content.`;
+}
+
+/**
+ * The DOM reading: what changed in the DOM, or, with `withIdenticalDom`, what
+ * an identical DOM means.
+ */
+function domLine(snapshot: SnapshotResult, withIdenticalDom: boolean): string | undefined {
+  const dom = snapshot.dom;
+  if (!dom) return undefined;
+  if (!dom.noiseHint) return domChangeLine(dom.summary, restyledElements(snapshot));
+  return withIdenticalDom ? identicalDomLine(snapshot, dom) : undefined;
+}
+
+/**
+ * An identical DOM rules out a stylesheet-only change only when the computed
+ * styles were compared too. 'unavailable' and a missing styleCheck (older
+ * results.json) mean they were not: unknown, not noise. Matching styles are
+ * likely noise only when the diff is small and scattered (diffShape).
+ */
+function identicalDomLine(snapshot: SnapshotResult, dom: SnapshotDomSignal): string {
+  if (dom.styleCheck !== 'match') {
+    return '> **DOM unchanged, styles not compared** — could be render noise or a stylesheet-only change (no comparable style digests on both sides). Compare the images before approving.';
+  }
+  const shape = diffShape({ ...snapshot, diffPercent: snapshot.diffPercent ?? snapshot.diffPercentage });
+  if (shape.kind === 'concentrated') {
+    return `> **DOM and styles unchanged, but the diff is concentrated in one area** — ${describeRegions(shape)}: a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). Compare the images before approving.`;
+  }
+  if (shape.kind === 'large') {
+    return `> **DOM and styles unchanged, but the diff is large** — ${formatDiffPercent(snapshot)}% of pixels differ, spread across the page: more than render noise usually changes (often fonts or rendering that differ between machines). Compare the images before approving.`;
+  }
+  return '> **DOM unchanged** — pixel diff is likely render noise (anti-aliasing, font hinting). Styles verified unchanged; the diff is small and scattered.';
+}
+
+/** What changed in the DOM, with the elements also restyled; undefined without a summary. */
+function domChangeLine(summary: DomSummary | null, restyled: StyleChanges | undefined): string | undefined {
+  if (!summary) return undefined;
+  return `> **DOM changed** — ${domSummaryParts(summary).join(', ') || 'structural difference'}.${alsoRestyled(restyled)}`;
+}
+
+/** The DOM summary's non-zero buckets: "2 added", "1 attribute change". */
+function domSummaryParts(s: DomSummary): string[] {
+  const parts: string[] = [];
+  if (s.added > 0) parts.push(`${s.added} added`);
+  if (s.removed > 0) parts.push(`${s.removed} removed`);
+  if (s.attributeChanges > 0) parts.push(plural(s.attributeChanges, 'attribute change'));
+  if (s.textChanges) parts.push(plural(s.textChanges, 'text change'));
+  return parts;
+}
+
+/** " Computed styles also changed on …", naming up to three elements; '' when none were restyled. */
+function alsoRestyled(restyled: StyleChanges | undefined): string {
+  if (!restyled) return '';
+  const names = restyled.elements
+    .slice(0, 3)
+    .map((p) => `\`${lastSelectorPart(p)}\``)
+    .join(', ');
+  return ` Computed styles also changed on ${plural(restyled.count, 'element')} (${names}${restyled.count > 3 ? ', …' : ''}).`;
 }
 
 /**
