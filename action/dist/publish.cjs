@@ -105,31 +105,26 @@ function describeSizeChange(sm) {
 }
 function explainHeightChange(sm, context = {}) {
   const grew = sm.candidate.height > sm.baseline.height;
-  const taller = grew ? "taller" : "shorter";
   const band = `every pixel of the ${grew ? "added" : "missing"} band at the bottom counts as changed`;
   const { dom, pageShift } = context;
   const parts = [];
-  if (dom && !dom.changed) {
-    if (dom.styleCheck === "mismatch") {
-      parts.push(`no elements were added or removed, so restyled elements lay the same content out ${taller}`);
-    } else if (dom.styleCheck === "match") {
-      parts.push(`no elements were added or removed, so the same content is laid out ${taller} (often fonts or rendering that differ between machines)`);
-    } else {
-      parts.push(
-        `no elements were added or removed, so the same content is laid out ${taller} (a stylesheet change, or fonts or rendering that differ between machines: styles were not compared)`
-      );
-    }
+  if (dom && !dom.changed) parts.push(identicalDomReading(dom.styleCheck, grew ? "taller" : "shorter"));
+  return parts.concat(whereToLook(dom, pageShift, band)).join("; ");
+}
+function identicalDomReading(styleCheck, taller) {
+  if (styleCheck === "mismatch") return `no elements were added or removed, so restyled elements lay the same content out ${taller}`;
+  if (styleCheck === "match") {
+    return `no elements were added or removed, so the same content is laid out ${taller} (a change to sizes such as width, height or flex-basis, which the style check does not compare, or fonts or rendering that differ between machines)`;
   }
+  return `no elements were added or removed, so the same content is laid out ${taller} (a stylesheet change, or fonts or rendering that differ between machines: styles were not compared)`;
+}
+function whereToLook(dom, pageShift, band) {
   if (pageShift && pageShift.dy !== 0) {
-    parts.push(`everything below y=${pageShift.belowY} moved ${pageShift.dy > 0 ? "down" : "up"} ${Math.abs(pageShift.dy)} px, so look above that line`, band);
-  } else if (dom?.changed) {
-    parts.push("the DOM summary says what changed", `${band}, but the change itself can be anywhere on the page`);
-  } else if (!dom) {
-    parts.push(`${band}, but the change itself can be anywhere on the page`);
-  } else {
-    parts.push(band);
+    return [`everything below y=${pageShift.belowY} moved ${pageShift.dy > 0 ? "down" : "up"} ${Math.abs(pageShift.dy)} px, so look above that line`, band];
   }
-  return parts.join("; ");
+  if (dom?.changed) return ["the DOM summary says what changed", `${band}, but the change itself can be anywhere on the page`];
+  if (!dom) return [`${band}, but the change itself can be anywhere on the page`];
+  return [band];
 }
 
 // ../packages/witness/src/report/anchor.ts
