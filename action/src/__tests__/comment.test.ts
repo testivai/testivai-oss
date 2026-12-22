@@ -617,7 +617,7 @@ describe('the hint block of a changed snapshot (every reading, exactly)', () => 
       expect(
         hintsOf({ sizeMismatch: { baseline: { width: 1280, height: 871 }, candidate: { width: 1280, height: 876 } }, dom: sameDom }),
       ).toBe(
-        '> **Size changed — page grew 5 px** (baseline 1280×871 → current 1280×876): no elements were added or removed, so the same content is laid out taller (often fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed. Compare the images before approving.\n\n',
+        '> **Size changed — page grew 5 px** (baseline 1280×871 → current 1280×876): no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed. Compare the images before approving.\n\n',
       );
     });
 
