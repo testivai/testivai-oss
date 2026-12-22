@@ -29,6 +29,12 @@ export interface ElementMapEntry {
   height: number;
   /** Digest of a normalized computed-style subset (adapter-generated). */
   styleHash: string;
+  /**
+   * The same digest with each `auto` margin recorded as `auto` rather than
+   * its used px value (element-map.ts). Only on elements with an auto margin,
+   * from a collector and browser that record it.
+   */
+  autoMarginStyleHash?: string;
 }
 
 export interface RegionElement {
@@ -55,30 +61,29 @@ export interface PageShift {
   count: number;
 }
 
+/** An entry with a string path and a numeric rect (styleHash is optional). */
+function hasPathAndRect(item: unknown): item is ElementMapEntry {
+  if (!item || typeof item !== 'object') return false;
+  const e = item as Record<string, unknown>;
+  return typeof e.path === 'string' && ['x', 'y', 'width', 'height'].every((k) => typeof e[k] === 'number');
+}
+
 /** Parse an element map, dropping malformed entries. Never throws. */
 export function parseElementMap(raw: unknown): ElementMapEntry[] {
   if (!Array.isArray(raw)) return [];
   const out: ElementMapEntry[] = [];
   for (const item of raw) {
-    if (
-      item &&
-      typeof item === 'object' &&
-      typeof (item as ElementMapEntry).path === 'string' &&
-      typeof (item as ElementMapEntry).x === 'number' &&
-      typeof (item as ElementMapEntry).y === 'number' &&
-      typeof (item as ElementMapEntry).width === 'number' &&
-      typeof (item as ElementMapEntry).height === 'number'
-    ) {
-      const e = item as ElementMapEntry;
-      out.push({
-        path: e.path,
-        x: e.x,
-        y: e.y,
-        width: e.width,
-        height: e.height,
-        styleHash: typeof e.styleHash === 'string' ? e.styleHash : '',
-      });
-    }
+    if (!hasPathAndRect(item)) continue;
+    const entry: ElementMapEntry = {
+      path: item.path,
+      x: item.x,
+      y: item.y,
+      width: item.width,
+      height: item.height,
+      styleHash: typeof item.styleHash === 'string' ? item.styleHash : '',
+    };
+    if (typeof item.autoMarginStyleHash === 'string' && item.autoMarginStyleHash !== '') entry.autoMarginStyleHash = item.autoMarginStyleHash;
+    out.push(entry);
   }
   return out;
 }
@@ -221,6 +226,13 @@ export interface StyleComparison {
  *
  * So pairs are only compared when both digests are non-empty, and a run
  * with no comparable pair is 'unavailable' rather than either verdict.
+ *
+ * When both sides of a pair carry `autoMarginStyleHash` (an element with an
+ * `auto` margin, captured by a collector that records it), that is the
+ * digest compared: an auto margin's used px value is the free space it
+ * absorbs, which moves with any sibling's width, drifted text included. When
+ * only one side carries it (a baseline captured before, or a browser without
+ * CSS Typed OM), `styleHash` is compared, as before.
  */
 export function compareStyleHashes(
   baselineMap: ElementMapEntry[],
@@ -229,19 +241,33 @@ export function compareStyleHashes(
   if (baselineMap.length === 0 || candidateMap.length === 0) {
     return { status: 'unavailable', changed: [] };
   }
-  const baselineByPath = new Map(baselineMap.map((e) => [e.path, e.styleHash]));
+  const baselineByPath = new Map(baselineMap.map((e) => [e.path, e]));
   const changed: string[] = [];
   let comparable = 0;
   for (const el of candidateMap) {
-    const b = baselineByPath.get(el.path);
-    if (b === undefined) continue;
-    // An absent digest on either side is missing evidence, not a difference.
-    if (b === '' || el.styleHash === '') continue;
+    const verdict = compareDigests(baselineByPath.get(el.path), el);
+    if (verdict === null) continue;
     comparable++;
-    if (b !== el.styleHash) changed.push(el.path);
+    if (verdict === 'changed') changed.push(el.path);
   }
   if (comparable === 0) return { status: 'unavailable', changed: [] };
   return changed.length > 0 ? { status: 'mismatch', changed } : { status: 'match', changed: [] };
+}
+
+/**
+ * One path's two digests: the auto-margin digests when both sides carry
+ * one, else styleHash. Null when they cannot be compared (the path is on the
+ * candidate side only, or a digest is absent: missing evidence, not a
+ * difference).
+ */
+function compareDigests(baseline: ElementMapEntry | undefined, candidate: ElementMapEntry): 'same' | 'changed' | null {
+  if (baseline === undefined) return null;
+  const [b, c] =
+    baseline.autoMarginStyleHash && candidate.autoMarginStyleHash
+      ? [baseline.autoMarginStyleHash, candidate.autoMarginStyleHash]
+      : [baseline.styleHash, candidate.styleHash];
+  if (b === '' || c === '') return null;
+  return b === c ? 'same' : 'changed';
 }
 
 /**

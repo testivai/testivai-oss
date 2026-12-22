@@ -389,8 +389,9 @@ and the report, the MCP verdicts and the action say when a passed snapshot's DOM
 height change is read with the DOM signal and the page shift: the padded band at the
 bottom is the new height, not where the change is (a banner inserted near the top grows
 the page too), so `pageShift` places it, `dom.summary` says what changed, and an identical
-DOM is the same content laid out taller or shorter (restyled, or fonts and rendering that
-differ between machines), never content added or removed. A width change is almost always
+DOM is the same content laid out taller or shorter (restyled; or, with matching styles, a
+change the style check does not compare, such as a size or `::before`/`::after` content,
+or fonts and rendering that differ between machines), never content added or removed. A width change is almost always
 the viewport or device scale factor, not the page. Word it that way (`describeSizeChange` /
 `explainHeightChange` / `formatSizeMismatch` in `packages/witness/src/report/size-mismatch.ts`,
 shared by the report, MCP and the action).
@@ -408,6 +409,13 @@ stylesheet-only change is not ruled out: never word it as noise.
 not concentrated in one area (`noiseHint` true AND `styleCheck: "match"` AND
 `diffShape(...).kind !== "concentrated"`, within `noiseMaxDiffPercent`), never to an
 unhealthy capture, and `autoPassed` always comes with `status: "passed"`.
+The style digest compares what the CSS says, not where layout put things: no used sizes
+(`width`, `height`, `flex-basis`… in px move with drifted text), and an `auto` margin as
+`auto`, not its used px value, with the element's sizing properties as CSS Typed OM
+computes them (percentages and keywords as written, so a centred column's `max-width`
+change is still caught), through `autoMarginStyleHash` (`collectElementMap`), compared
+instead of `styleHash` only when both sides carry it, so baselines captured before keep
+comparing `styleHash`.
 
 Breaking changes to this schema require a major version bump on `@testivai/witness`.
 

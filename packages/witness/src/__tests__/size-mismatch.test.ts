@@ -96,15 +96,41 @@ describe('explainHeightChange', () => {
     expect(text).not.toMatch(NEVER);
   });
 
-  it('an identical DOM with matching styles is the same content laid out differently, often another machine', () => {
+  it('an identical DOM with matching styles is the same content laid out differently: a size change or another machine', () => {
     const text = explainHeightChange(
       { baseline: { width: 1280, height: 871 }, candidate: { width: 1280, height: 876 } },
       { dom: { changed: false, styleCheck: 'match' } },
     );
     expect(text).toBe(
-      'no elements were added or removed, so the same content is laid out taller (often fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed',
+      'no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed',
     );
     expect(text).not.toMatch(NEVER);
+  });
+
+  // agent-visual-benchmark, study 2: `.row-cols-2 > * { width: 50% }` became
+  // 25%, which squeezed a product grid on a phone viewport and made the page
+  // 10 px taller, DOM identical. The style check does not compare sizes, so
+  // the styles matched, and "often fonts or rendering that differ between
+  // machines" led all three agent runs to blame the (really drifted) baseline
+  // and change nothing.
+  it('a width regression (identical DOM, matching styles) says sizes are not compared, not "often fonts or rendering"', () => {
+    const text = explainHeightChange(
+      { baseline: { width: 390, height: 2210 }, candidate: { width: 390, height: 2220 } },
+      { dom: { changed: false, styleCheck: 'match' } },
+    );
+    expect(text).toMatch(/the style check does not compare, such as width\b/);
+    expect(text).toContain('fonts or rendering that differ between machines');
+    expect(text).not.toMatch(/often fonts or rendering/);
+  });
+
+  // Sizes are not the only thing the check skips: a ::after block, a gap or
+  // white-space grows a page with every compared style the same. The reading
+  // gives sizes as examples, not as the only other cause.
+  it('matching styles name sizes as examples of what is not compared, with pseudo-element content', () => {
+    const text = explainHeightChange(taller, { dom: { changed: false, styleCheck: 'match' } });
+    expect(text).toContain('a change the style check does not compare, such as');
+    expect(text).toContain('::before/::after content');
+    expect(text).not.toMatch(/a change to sizes/);
   });
 
   it('an identical DOM with changed styles is restyled, not content', () => {
@@ -122,8 +148,19 @@ describe('explainHeightChange', () => {
 
   it('an identical DOM with a page shift says both', () => {
     expect(explainHeightChange(taller, { dom: { changed: false, styleCheck: 'match' }, pageShift: { dy: 190, belowY: 40 } })).toBe(
-      'no elements were added or removed, so the same content is laid out taller (often fonts or rendering that differ between machines); ' +
+      'no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines); ' +
         'everything below y=40 moved down 190 px, so look above that line; every pixel of the added band at the bottom counts as changed',
+    );
+  });
+
+  it('a page shift of 0 px places nothing: read as no shift', () => {
+    expect(explainHeightChange(taller, { dom: changedDom, pageShift: { dy: 0, belowY: 100 } })).toBe(explainHeightChange(taller, { dom: changedDom }));
+    expect(explainHeightChange(taller, { pageShift: { dy: 0, belowY: 100 } })).toBe(explainHeightChange(taller));
+  });
+
+  it('a page shift without DOM data places the change, with no claim about the DOM', () => {
+    expect(explainHeightChange(taller, { pageShift: { dy: 190, belowY: 40 } })).toBe(
+      'everything below y=40 moved down 190 px, so look above that line; every pixel of the added band at the bottom counts as changed',
     );
   });
 
