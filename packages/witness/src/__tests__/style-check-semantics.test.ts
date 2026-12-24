@@ -318,10 +318,14 @@ describe('HTML report: the three identical-DOM cases', () => {
   describe("styleCheck 'match', large diff spread across the page: not noise", () => {
     const main = mainOf(report(realRun('font-subpixel-noise-over-1pct')));
 
-    it('verdict says it is more than render noise usually changes, and what it often is', () => {
+    // The style digest compares no sizes, so a size regression on a page
+    // whose height did not change reads the same as another machine's fonts:
+    // name every cause, lean on none.
+    it('verdict says it is more than render noise usually changes, and names every cause, none leaned on', () => {
       expect(main).toContain(
-        '<div class="verdict v-unexplained"><span>Large diff — the DOM and computed styles are identical, but 1.19% of pixels differ, spread across the page: more than render noise usually changes. Often fonts or rendering that differ between the machines that captured the baseline and the current image; it can also be a bad capture or a change the style check does not cover (size, overflow, position, transform, text decoration, filters, pseudo-elements, or images and other assets). Compare the images before approving.</span></div>',
+        '<div class="verdict v-unexplained"><span>Large diff — the DOM and computed styles are identical, but 1.19% of pixels differ, spread across the page: more than render noise usually changes. It can be fonts or rendering that differ between the machines that captured the baseline and the current image, a bad capture, or a change the style check does not cover (size, overflow, position, transform, text decoration, filters, pseudo-elements, or images and other assets). Compare the images before approving.</span></div>',
       );
+      expect(main).not.toMatch(/\boften\b/i);
     });
 
     it('badge says the same', () => {

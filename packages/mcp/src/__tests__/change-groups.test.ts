@@ -128,8 +128,8 @@ describe('groupChanges', () => {
   });
 
   // Spread out but over 1% of pixels: more than render noise usually
-  // changes, often the same font or rendering difference between machines.
-  // Its own basis, never noise.
+  // changes (fonts or rendering that differ between machines, a bad capture,
+  // or a change the style check does not cover). Its own basis, never noise.
   it('groups large spread-out diffs under their own basis, not with noise', () => {
     const large = (name: string) => changed(name, { diffPercent: 1.5, dom: { changed: false, noiseHint: true, summary: null, styleCheck: 'match' } });
     const groups = groupChanges([large('a'), large('b'), noise('c', 'match'), noise('d', 'match')]);

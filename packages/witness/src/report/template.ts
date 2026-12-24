@@ -673,86 +673,142 @@ function renderHealthWarnings(snapshot: SnapshotResult): string {
       <div class="health-hint">Capture warnings — ${escapeHtml(warnings.join('; '))}</div>`;
 }
 
+/**
+ * A page-side reading: its verdict, '' for a card that gets none, or null
+ * when the reading does not apply.
+ */
+type PageReading = (snapshot: SnapshotResult) => string | null;
+
+/** The page-side readings, strongest first: the first that applies is the verdict. */
+const PAGE_READINGS: ReadonlyArray<PageReading> = [
+  passedVerdict,
+  newVerdict,
+  sizeVerdict,
+  autoPassedDomVerdict,
+  styleOnlyVerdict,
+  layoutShiftVerdict,
+  structuralVerdict,
+  identicalDomVerdict,
+  autoPassedVerdict,
+];
+
 /** The verdict without the environment: what the page-side layers say. */
 function baseVerdict(snapshot: SnapshotResult): string {
-  // A DOM change never decides the status: the pixels do. A pass whose DOM
-  // differs is reported as information, with nothing to approve.
-  if (snapshot.status === 'passed' && !snapshot.autoPassed) {
-    if (snapshot.dom?.changed && snapshot.dom.summary) {
-      return `<div class="verdict v-pass"><span>Passed — nothing visible changed, but the DOM differs (${escapeHtml(summarizeDom(snapshot.dom.summary))}): hidden or off-screen content, or markup with no painted effect. Nothing to approve; worth knowing if the change was meant to be visible.</span></div>`;
-    }
-    return '';
+  for (const read of PAGE_READINGS) {
+    const verdict = read(snapshot);
+    if (verdict !== null) return verdict;
   }
+  return '';
+}
 
-  if (snapshot.status === 'new') {
-    return `<div class="verdict v-new"><span>First capture — no baseline yet. Review the image, then approve to make it the baseline.</span></div>`;
+/** The DOM change's summary, escaped ("4 added, 2 text"), or null when the DOM did not change or has no summary. */
+function domChangeSummary(dom: SnapshotResult['dom']): string | null {
+  return dom?.changed && dom.summary ? escapeHtml(summarizeDom(dom.summary)) : null;
+}
+
+/**
+ * A DOM change never decides the status: the pixels do. A pass whose DOM
+ * differs is reported as information, with nothing to approve.
+ */
+function passedVerdict(snapshot: SnapshotResult): string | null {
+  if (snapshot.status !== 'passed' || snapshot.autoPassed) return null;
+  const summary = domChangeSummary(snapshot.dom);
+  if (!summary) return '';
+  return `<div class="verdict v-pass"><span>Passed — nothing visible changed, but the DOM differs (${summary}): hidden or off-screen content, or markup with no painted effect. Nothing to approve; worth knowing if the change was meant to be visible.</span></div>`;
+}
+
+function newVerdict(snapshot: SnapshotResult): string | null {
+  if (snapshot.status !== 'new') return null;
+  return `<div class="verdict v-new"><span>First capture — no baseline yet. Review the image, then approve to make it the baseline.</span></div>`;
+}
+
+/**
+ * A size change outranks every other reading: the diff is on a padded
+ * canvas, so the pixel layers describe the padding before anything else.
+ */
+function sizeVerdict(snapshot: SnapshotResult): string | null {
+  const sm = snapshot.sizeMismatch;
+  if (!sm) return null;
+  const change = `${escapeHtml(describeSizeChange(sm))} (${escapeHtml(formatSizes(sm))})`;
+  if (sizeMismatchKind(sm) === 'width') {
+    return `<div class="verdict v-size"><span>Size changed — ${change} between the two captures, so this is not a page change. Re-capture at the baseline's viewport and device scale, or re-baseline if the new size is intended.</span></div>`;
   }
+  // The band at the bottom is the new height, not where the change is: the
+  // shared reading places it with the page shift and the DOM signal.
+  const identical = Boolean(snapshot.dom && !snapshot.dom.changed);
+  const summary = domChangeSummary(snapshot.dom);
+  const dom = summary ? `; DOM ${summary}` : identical ? '; DOM identical' : '';
+  const reading = escapeHtml(explainHeightChange(sm, { dom: snapshot.dom, pageShift: snapshot.pageShift }));
+  const closing = identical ? 'Compare the images before approving.' : 'Compare the images and confirm the change is intended before approving.';
+  return `<div class="verdict v-size"><span>Size changed — ${change}${dom}: ${reading}. ${closing}</span></div>`;
+}
 
-  // A size change outranks every other reading: the diff is on a padded
-  // canvas, so the pixel layers describe the padding before anything else.
-  if (snapshot.sizeMismatch) {
-    const change = `${escapeHtml(describeSizeChange(snapshot.sizeMismatch))} (${escapeHtml(formatSizes(snapshot.sizeMismatch))})`;
-    if (sizeMismatchKind(snapshot.sizeMismatch) === 'width') {
-      return `<div class="verdict v-size"><span>Size changed — ${change} between the two captures, so this is not a page change. Re-capture at the baseline's viewport and device scale, or re-baseline if the new size is intended.</span></div>`;
-    }
-    // The band at the bottom is the new height, not where the change is: the
-    // shared reading places it with the page shift and the DOM signal.
-    const identical = Boolean(snapshot.dom && !snapshot.dom.changed);
-    const dom = snapshot.dom?.changed && snapshot.dom.summary
-      ? `; DOM ${escapeHtml(summarizeDom(snapshot.dom.summary))}`
-      : identical
-        ? '; DOM identical'
-        : '';
-    const reading = escapeHtml(explainHeightChange(snapshot.sizeMismatch, { dom: snapshot.dom, pageShift: snapshot.pageShift }));
-    const closing = identical ? 'Compare the images before approving.' : 'Compare the images and confirm the change is intended before approving.';
-    return `<div class="verdict v-size"><span>Size changed — ${change}${dom}: ${reading}. ${closing}</span></div>`;
-  }
+/**
+ * Auto-passed within a tolerance although the DOM changed: say so, and
+ * never ask for an approval there is nothing to give.
+ */
+function autoPassedDomVerdict(snapshot: SnapshotResult): string | null {
+  const summary = domChangeSummary(snapshot.dom);
+  if (!snapshot.autoPassed || !summary) return null;
+  return `<div class="verdict v-pass"><span>Auto-passed via the <code>${escapeHtml(snapshot.autoPassed)}</code> criterion — within the configured tolerance, but the DOM differs (${summary}). Nothing to approve; check the tolerance is meant to cover a markup change.</span></div>`;
+}
 
-  // Auto-passed within a tolerance although the DOM changed: say so, and
-  // never ask for an approval there is nothing to give.
-  if (snapshot.autoPassed && snapshot.dom?.changed && snapshot.dom.summary) {
-    return `<div class="verdict v-pass"><span>Auto-passed via the <code>${escapeHtml(snapshot.autoPassed)}</code> criterion — within the configured tolerance, but the DOM differs (${escapeHtml(summarizeDom(snapshot.dom.summary))}). Nothing to approve; check the tolerance is meant to cover a markup change.</span></div>`;
-  }
+/**
+ * Style-only only when the DOM is unchanged: a class or style attribute
+ * change restyles elements too, and that is a structural change.
+ */
+function styleOnlyVerdict(snapshot: SnapshotResult): string | null {
+  const dom = snapshot.dom;
+  if (dom?.styleCheck !== 'mismatch' || !dom.styleChanges || dom.changed) return null;
+  const n = dom.styleChanges.count;
+  return `<div class="verdict v-style"><span>Style-only change — a real change, not noise: ${n} element${n === 1 ? '' : 's'} restyled with identical DOM${restyledElement(dom.styleChanges)}. Confirm it's intended before approving.</span></div>`;
+}
 
-  // Style-only only when the DOM is unchanged: a class or style attribute
-  // change restyles elements too, and that is a structural change below.
-  if (snapshot.dom?.styleCheck === 'mismatch' && snapshot.dom.styleChanges && !snapshot.dom.changed) {
-    const n = snapshot.dom.styleChanges.count;
-    const first = snapshot.dom.styleChanges.elements[0];
-    const el = first ? `<code>${escapeHtml(first.split(' > ').slice(-1)[0])}</code>` : '';
-    return `<div class="verdict v-style"><span>Style-only change — a real change, not noise: ${n} element${n === 1 ? '' : 's'} restyled with identical DOM${el ? ` (${el}${n > 1 ? ', …' : ''})` : ''}. Confirm it's intended before approving.</span></div>`;
-  }
+/** " (<code>button.cta</code>, …)": the first restyled element by its last selector step; '' when none is listed. */
+function restyledElement(changes: NonNullable<SnapshotDomSignal['styleChanges']>): string {
+  const first = changes.elements[0];
+  if (!first) return '';
+  return ` (<code>${escapeHtml(first.split(' > ').slice(-1)[0])}</code>${changes.count > 1 ? ', …' : ''})`;
+}
 
-  if (snapshot.pageShift) {
-    const p = snapshot.pageShift;
-    return `<div class="verdict v-shift"><span>Layout shift — everything below y=${p.belowY} moved ${p.dy > 0 ? 'down' : 'up'} ${Math.abs(p.dy)}px (${p.count} elements together). Look <em>above</em> that line for inserted or removed content; the moved elements themselves are unchanged.</span></div>`;
-  }
+function layoutShiftVerdict(snapshot: SnapshotResult): string | null {
+  const p = snapshot.pageShift;
+  if (!p) return null;
+  return `<div class="verdict v-shift"><span>Layout shift — everything below y=${p.belowY} moved ${p.dy > 0 ? 'down' : 'up'} ${Math.abs(p.dy)}px (${p.count} elements together). Look <em>above</em> that line for inserted or removed content; the moved elements themselves are unchanged.</span></div>`;
+}
 
-  if (snapshot.dom?.changed && snapshot.dom.summary) {
-    return `<div class="verdict v-structural"><span>Structural change — the DOM differs (${escapeHtml(summarizeDom(snapshot.dom.summary))}). Review the diff and confirm the change is intended before approving.</span></div>`;
-  }
+function structuralVerdict(snapshot: SnapshotResult): string | null {
+  const summary = domChangeSummary(snapshot.dom);
+  if (!summary) return null;
+  return `<div class="verdict v-structural"><span>Structural change — the DOM differs (${summary}). Review the diff and confirm the change is intended before approving.</span></div>`;
+}
 
-  if (snapshot.dom?.noiseHint) {
-    if (snapshot.dom.styleCheck === 'match') {
-      const shape = diffShape(snapshot);
-      // An auto-passed snapshot has nothing to approve.
-      const next = snapshot.status === 'changed' ? 'Compare the images before approving.' : 'Compare the images before relying on the auto-pass.';
-      if (shape.kind === 'concentrated') {
-        return `<div class="verdict v-unexplained"><span>Diff concentrated in one area — the DOM and computed styles are identical, but ${describeRegions(shape)}, changed. Render noise is small and scattered, so this is a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). ${next}</span></div>`;
-      }
-      if (shape.kind === 'large') {
-        return `<div class="verdict v-unexplained"><span>Large diff — the DOM and computed styles are identical, but ${snapshot.diffPercent.toFixed(2)}% of pixels differ, spread across the page: more than render noise usually changes. Often fonts or rendering that differ between the machines that captured the baseline and the current image; it can also be a bad capture or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). ${next}</span></div>`;
-      }
-      return `<div class="verdict v-noise"><span>Likely render noise — pixels differ but the DOM and computed styles are identical and the diff is small and scattered (anti-aliasing, font hinting). Worth a glance, not a block.</span></div>`;
-    }
+/**
+ * An identical DOM is likely render noise only when the computed styles were
+ * compared and match and the diff is small and scattered (diffShape); a diff
+ * concentrated in one area or large, or styles not compared, get their own
+ * warning.
+ */
+function identicalDomVerdict(snapshot: SnapshotResult): string | null {
+  if (!snapshot.dom?.noiseHint) return null;
+  if (snapshot.dom.styleCheck !== 'match') {
     return `<div class="verdict v-unverified"><span>Styles not compared — could be render noise or a stylesheet-only change: pixels differ and the DOM is identical, but computed styles were not compared (no comparable style digests on both sides), so a stylesheet-only change is not ruled out. Compare the images before approving.</span></div>`;
   }
-
-  if (snapshot.autoPassed) {
-    return `<div class="verdict v-pass"><span>Auto-passed via the <code>${escapeHtml(snapshot.autoPassed)}</code> criterion — reported for transparency, no action needed.</span></div>`;
+  const shape = diffShape(snapshot);
+  // An auto-passed snapshot has nothing to approve.
+  const next = snapshot.status === 'changed' ? 'Compare the images before approving.' : 'Compare the images before relying on the auto-pass.';
+  if (shape.kind === 'concentrated') {
+    return `<div class="verdict v-unexplained"><span>Diff concentrated in one area — the DOM and computed styles are identical, but ${describeRegions(shape)}, changed. Render noise is small and scattered, so this is a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). ${next}</span></div>`;
   }
+  if (shape.kind === 'large') {
+    return `<div class="verdict v-unexplained"><span>Large diff — the DOM and computed styles are identical, but ${snapshot.diffPercent.toFixed(2)}% of pixels differ, spread across the page: more than render noise usually changes. It can be fonts or rendering that differ between the machines that captured the baseline and the current image, a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). ${next}</span></div>`;
+  }
+  return `<div class="verdict v-noise"><span>Likely render noise — pixels differ but the DOM and computed styles are identical and the diff is small and scattered (anti-aliasing, font hinting). Worth a glance, not a block.</span></div>`;
+}
 
-  return '';
+function autoPassedVerdict(snapshot: SnapshotResult): string | null {
+  if (!snapshot.autoPassed) return null;
+  return `<div class="verdict v-pass"><span>Auto-passed via the <code>${escapeHtml(snapshot.autoPassed)}</code> criterion — reported for transparency, no action needed.</span></div>`;
 }
 
 /** The DOM summary's non-zero buckets: "4 added, 2 text". */

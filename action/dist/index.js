@@ -3594,8 +3594,8 @@ var require_webidl = __commonJS({
       return new TypeError(`${message.header}: ${message.message}`);
     };
     webidl.errors.conversionFailed = function(context6) {
-      const plural4 = context6.types.length === 1 ? "" : " one of";
-      const message = `${context6.argument} could not be converted to${plural4}: ${context6.types.join(", ")}.`;
+      const plural5 = context6.types.length === 1 ? "" : " one of";
+      const message = `${context6.argument} could not be converted to${plural5}: ${context6.types.join(", ")}.`;
       return webidl.errors.exception({
         header: context6.prefix,
         message
@@ -10960,9 +10960,9 @@ var require_pluralizer = __commonJS({
       this: "these"
     };
     module2.exports = class Pluralizer {
-      constructor(singular, plural4) {
+      constructor(singular, plural5) {
         this.singular = singular;
-        this.plural = plural4;
+        this.plural = plural5;
       }
       pluralize(count2) {
         const one = count2 === 1;
@@ -22512,8 +22512,8 @@ var require_webidl2 = __commonJS({
       return new TypeError(`${message.header}: ${message.message}`);
     };
     webidl.errors.conversionFailed = function(context6) {
-      const plural4 = context6.types.length === 1 ? "" : " one of";
-      const message = `${context6.argument} could not be converted to${plural4}: ${context6.types.join(", ")}.`;
+      const plural5 = context6.types.length === 1 ? "" : " one of";
+      const message = `${context6.argument} could not be converted to${plural5}: ${context6.types.join(", ")}.`;
       return webidl.errors.exception({
         header: context6.prefix,
         message
@@ -29115,9 +29115,9 @@ var require_pluralizer2 = __commonJS({
       this: "these"
     };
     module2.exports = class Pluralizer {
-      constructor(singular, plural4) {
+      constructor(singular, plural5) {
         this.singular = singular;
-        this.plural = plural4;
+        this.plural = plural5;
       }
       pluralize(count2) {
         const one = count2 === 1;
@@ -44576,20 +44576,20 @@ var require_ms = __commonJS({
     function fmtLong(ms) {
       var msAbs = Math.abs(ms);
       if (msAbs >= d) {
-        return plural4(ms, msAbs, d, "day");
+        return plural5(ms, msAbs, d, "day");
       }
       if (msAbs >= h) {
-        return plural4(ms, msAbs, h, "hour");
+        return plural5(ms, msAbs, h, "hour");
       }
       if (msAbs >= m) {
-        return plural4(ms, msAbs, m, "minute");
+        return plural5(ms, msAbs, m, "minute");
       }
       if (msAbs >= s) {
-        return plural4(ms, msAbs, s, "second");
+        return plural5(ms, msAbs, s, "second");
       }
       return ms + " ms";
     }
-    function plural4(ms, msAbs, n, name) {
+    function plural5(ms, msAbs, n, name) {
       var isPlural = msAbs >= n * 1.5;
       return Math.round(ms / n) + " " + name + (isPlural ? "s" : "");
     }
@@ -75202,8 +75202,8 @@ var require_webidl3 = __commonJS({
       return new TypeError(`${message.header}: ${message.message}`);
     };
     webidl.errors.conversionFailed = function(context6) {
-      const plural4 = context6.types.length === 1 ? "" : " one of";
-      const message = `${context6.argument} could not be converted to${plural4}: ${context6.types.join(", ")}.`;
+      const plural5 = context6.types.length === 1 ? "" : " one of";
+      const message = `${context6.argument} could not be converted to${plural5}: ${context6.types.join(", ")}.`;
       return webidl.errors.exception({
         header: context6.prefix,
         message
@@ -82766,9 +82766,9 @@ var require_pluralizer3 = __commonJS({
       this: "these"
     };
     module2.exports = class Pluralizer {
-      constructor(singular, plural4) {
+      constructor(singular, plural5) {
         this.singular = singular;
-        this.plural = plural4;
+        this.plural = plural5;
       }
       pluralize(count2) {
         const one = count2 === 1;
@@ -148513,7 +148513,7 @@ function explainHeightChange(sm, context6 = {}) {
 function identicalDomReading(styleCheck, taller) {
   if (styleCheck === "mismatch") return `no elements were added or removed, so restyled elements lay the same content out ${taller}`;
   if (styleCheck === "match") {
-    return `no elements were added or removed, so the same content is laid out ${taller} (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines)`;
+    return `no elements were added or removed, so the same content is laid out ${taller} (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content; fonts or rendering that differ between machines; or a bad capture)`;
   }
   return `no elements were added or removed, so the same content is laid out ${taller} (a stylesheet change, or fonts or rendering that differ between machines: styles were not compared)`;
 }
@@ -149126,62 +149126,89 @@ function formatDiffPercent(snapshot2) {
   const value = snapshot2.diffPercent ?? snapshot2.diffPercentage ?? 0;
   return value.toFixed(2);
 }
+function plural3(n, word) {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+function lastSelectorPart(selector) {
+  return selector.split(" > ").slice(-1)[0];
+}
 function renderDomHintMarkdown(snapshot2, include2 = {}) {
-  const lines = [];
-  const { size: withSize = true, identicalDom: withIdenticalDom = true } = include2;
-  const size = withSize ? snapshot2.sizeMismatch : void 0;
+  const size = include2.size === false ? void 0 : snapshot2.sizeMismatch;
+  const withIdenticalDom = include2.identicalDom !== false;
   const heightChange = Boolean(size && sizeMismatchKind(size) === "height");
-  if (size) {
-    const change = `**Size changed \u2014 ${describeSizeChange(size)}** (${formatSizes(size)})`;
-    if (!heightChange) {
-      lines.push(`> ${change}, so this is not a page change; the diff is on a padded canvas and does not describe the page. Re-capture at the baseline's viewport and device scale, or re-baseline if the new size is intended.`);
-    } else {
-      const identical = Boolean(snapshot2.dom && !snapshot2.dom.changed);
-      const closing = identical ? "Compare the images before approving." : "Compare the images and confirm the change is intended before approving.";
-      lines.push(`> ${change}: ${explainHeightChange(size, { dom: snapshot2.dom, pageShift: snapshot2.pageShift })}. ${closing}`);
-    }
-  }
-  const styleChanges = snapshot2.dom?.styleCheck === "mismatch" ? snapshot2.dom.styleChanges : void 0;
-  const styleOnly = Boolean(styleChanges && !snapshot2.dom?.changed);
-  if (styleOnly && styleChanges) {
-    const n = styleChanges.count;
-    const first = styleChanges.elements[0];
-    const el = first ? ` (\`${first.split(" > ").slice(-1)[0]}\`${n > 1 ? ", \u2026" : ""})` : "";
-    lines.push(`> **Style-only change \u2014 real, not noise** \u2014 ${n} element${n === 1 ? "" : "s"} restyled with identical DOM${el}.`);
-  }
-  if (snapshot2.pageShift && !(heightChange && snapshot2.pageShift.dy !== 0)) {
-    const p = snapshot2.pageShift;
-    lines.push(`> **Layout shift** \u2014 everything below y=${p.belowY} moved ${p.dy > 0 ? "down" : "up"} ${Math.abs(p.dy)}px (${p.count} elements together). Look *above* that line for inserted/removed content.`);
-  }
-  if (snapshot2.dom && !styleOnly) {
-    if (snapshot2.dom.noiseHint && (size || !withIdenticalDom)) {
-    } else if (snapshot2.dom.noiseHint) {
-      if (snapshot2.dom.styleCheck === "match") {
-        const shape = diffShape({ ...snapshot2, diffPercent: snapshot2.diffPercent ?? snapshot2.diffPercentage });
-        if (shape.kind === "concentrated") {
-          lines.push(`> **DOM and styles unchanged, but the diff is concentrated in one area** \u2014 ${describeRegions(shape)}: a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). Compare the images before approving.`);
-        } else if (shape.kind === "large") {
-          lines.push(`> **DOM and styles unchanged, but the diff is large** \u2014 ${formatDiffPercent(snapshot2)}% of pixels differ, spread across the page: more than render noise usually changes (often fonts or rendering that differ between machines). Compare the images before approving.`);
-        } else {
-          lines.push("> **DOM unchanged** \u2014 pixel diff is likely render noise (anti-aliasing, font hinting). Styles verified unchanged; the diff is small and scattered.");
-        }
-      } else {
-        lines.push("> **DOM unchanged, styles not compared** \u2014 could be render noise or a stylesheet-only change (no comparable style digests on both sides). Compare the images before approving.");
-      }
-    } else {
-      const s = snapshot2.dom.summary;
-      if (s) {
-        const parts = [];
-        if (s.added > 0) parts.push(`${s.added} added`);
-        if (s.removed > 0) parts.push(`${s.removed} removed`);
-        if (s.attributeChanges > 0) parts.push(`${s.attributeChanges} attribute change${s.attributeChanges === 1 ? "" : "s"}`);
-        if (s.textChanges) parts.push(`${s.textChanges} text change${s.textChanges === 1 ? "" : "s"}`);
-        const alsoRestyled = styleChanges ? ` Computed styles also changed on ${styleChanges.count} element${styleChanges.count === 1 ? "" : "s"} (${styleChanges.elements.slice(0, 3).map((p) => `\`${p.split(" > ").slice(-1)[0]}\``).join(", ")}${styleChanges.count > 3 ? ", \u2026" : ""}).` : "";
-        lines.push(`> **DOM changed** \u2014 ${parts.join(", ") || "structural difference"}.${alsoRestyled}`);
-      }
-    }
-  }
+  const styleOnly = styleOnlyChange(snapshot2);
+  const lines = [
+    sizeChangeLine(snapshot2, size),
+    styleOnly && styleOnlyLine(styleOnly),
+    pageShiftLine(snapshot2, heightChange),
+    // A style-only change is the DOM reading.
+    styleOnly ? void 0 : domLine(snapshot2, !size && withIdenticalDom)
+  ].filter((line) => Boolean(line));
   return lines.length > 0 ? lines.join("\n") + "\n\n" : "";
+}
+function sizeChangeLine(snapshot2, size) {
+  if (!size) return void 0;
+  const change = `**Size changed \u2014 ${describeSizeChange(size)}** (${formatSizes(size)})`;
+  if (sizeMismatchKind(size) !== "height") {
+    return `> ${change}, so this is not a page change; the diff is on a padded canvas and does not describe the page. Re-capture at the baseline's viewport and device scale, or re-baseline if the new size is intended.`;
+  }
+  const identical = Boolean(snapshot2.dom && !snapshot2.dom.changed);
+  const closing = identical ? "Compare the images before approving." : "Compare the images and confirm the change is intended before approving.";
+  return `> ${change}: ${explainHeightChange(size, { dom: snapshot2.dom, pageShift: snapshot2.pageShift })}. ${closing}`;
+}
+function restyledElements(snapshot2) {
+  return snapshot2.dom?.styleCheck === "mismatch" ? snapshot2.dom.styleChanges : void 0;
+}
+function styleOnlyChange(snapshot2) {
+  const restyled = restyledElements(snapshot2);
+  return restyled && !snapshot2.dom?.changed ? restyled : void 0;
+}
+function styleOnlyLine(styleChanges) {
+  const n = styleChanges.count;
+  const first = styleChanges.elements[0];
+  const el = first ? ` (\`${lastSelectorPart(first)}\`${n > 1 ? ", \u2026" : ""})` : "";
+  return `> **Style-only change \u2014 real, not noise** \u2014 ${plural3(n, "element")} restyled with identical DOM${el}.`;
+}
+function pageShiftLine(snapshot2, heightChange) {
+  const p = snapshot2.pageShift;
+  if (!p || heightChange && p.dy !== 0) return void 0;
+  return `> **Layout shift** \u2014 everything below y=${p.belowY} moved ${p.dy > 0 ? "down" : "up"} ${Math.abs(p.dy)}px (${p.count} elements together). Look *above* that line for inserted/removed content.`;
+}
+function domLine(snapshot2, withIdenticalDom) {
+  const dom = snapshot2.dom;
+  if (!dom) return void 0;
+  if (!dom.noiseHint) return domChangeLine(dom.summary, restyledElements(snapshot2));
+  return withIdenticalDom ? identicalDomLine(snapshot2, dom) : void 0;
+}
+function identicalDomLine(snapshot2, dom) {
+  if (dom.styleCheck !== "match") {
+    return "> **DOM unchanged, styles not compared** \u2014 could be render noise or a stylesheet-only change (no comparable style digests on both sides). Compare the images before approving.";
+  }
+  const shape = diffShape({ ...snapshot2, diffPercent: snapshot2.diffPercent ?? snapshot2.diffPercentage });
+  if (shape.kind === "concentrated") {
+    return `> **DOM and styles unchanged, but the diff is concentrated in one area** \u2014 ${describeRegions(shape)}: a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). Compare the images before approving.`;
+  }
+  if (shape.kind === "large") {
+    return `> **DOM and styles unchanged, but the diff is large** \u2014 ${formatDiffPercent(snapshot2)}% of pixels differ, spread across the page: more than render noise usually changes. It can be fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). Compare the images before approving.`;
+  }
+  return "> **DOM unchanged** \u2014 pixel diff is likely render noise (anti-aliasing, font hinting). Styles verified unchanged; the diff is small and scattered.";
+}
+function domChangeLine(summary2, restyled) {
+  if (!summary2) return void 0;
+  return `> **DOM changed** \u2014 ${domSummaryParts(summary2).join(", ") || "structural difference"}.${alsoRestyled(restyled)}`;
+}
+function domSummaryParts(s) {
+  const parts = [];
+  if (s.added > 0) parts.push(`${s.added} added`);
+  if (s.removed > 0) parts.push(`${s.removed} removed`);
+  if (s.attributeChanges > 0) parts.push(plural3(s.attributeChanges, "attribute change"));
+  if (s.textChanges) parts.push(plural3(s.textChanges, "text change"));
+  return parts;
+}
+function alsoRestyled(restyled) {
+  if (!restyled) return "";
+  const names = restyled.elements.slice(0, 3).map((p) => `\`${lastSelectorPart(p)}\``).join(", ");
+  return ` Computed styles also changed on ${plural3(restyled.count, "element")} (${names}${restyled.count > 3 ? ", \u2026" : ""}).`;
 }
 function renderSnapshotHints(snapshot2) {
   return unhealthyCaptureHint(snapshot2) + renderEnvironmentAndPageHints(snapshot2) + captureWarningsHint(snapshot2);
@@ -151889,61 +151916,95 @@ function renderHealthWarnings(snapshot2) {
   return `
       <div class="health-hint">Capture warnings \u2014 ${escapeHtml(warnings.join("; "))}</div>`;
 }
+var PAGE_READINGS = [
+  passedVerdict,
+  newVerdict,
+  sizeVerdict,
+  autoPassedDomVerdict,
+  styleOnlyVerdict,
+  layoutShiftVerdict,
+  structuralVerdict,
+  identicalDomVerdict,
+  autoPassedVerdict
+];
 function baseVerdict(snapshot2) {
-  if (snapshot2.status === "passed" && !snapshot2.autoPassed) {
-    if (snapshot2.dom?.changed && snapshot2.dom.summary) {
-      return `<div class="verdict v-pass"><span>Passed \u2014 nothing visible changed, but the DOM differs (${escapeHtml(summarizeDom(snapshot2.dom.summary))}): hidden or off-screen content, or markup with no painted effect. Nothing to approve; worth knowing if the change was meant to be visible.</span></div>`;
-    }
-    return "";
-  }
-  if (snapshot2.status === "new") {
-    return `<div class="verdict v-new"><span>First capture \u2014 no baseline yet. Review the image, then approve to make it the baseline.</span></div>`;
-  }
-  if (snapshot2.sizeMismatch) {
-    const change = `${escapeHtml(describeSizeChange(snapshot2.sizeMismatch))} (${escapeHtml(formatSizes(snapshot2.sizeMismatch))})`;
-    if (sizeMismatchKind(snapshot2.sizeMismatch) === "width") {
-      return `<div class="verdict v-size"><span>Size changed \u2014 ${change} between the two captures, so this is not a page change. Re-capture at the baseline's viewport and device scale, or re-baseline if the new size is intended.</span></div>`;
-    }
-    const identical = Boolean(snapshot2.dom && !snapshot2.dom.changed);
-    const dom = snapshot2.dom?.changed && snapshot2.dom.summary ? `; DOM ${escapeHtml(summarizeDom(snapshot2.dom.summary))}` : identical ? "; DOM identical" : "";
-    const reading = escapeHtml(explainHeightChange(snapshot2.sizeMismatch, { dom: snapshot2.dom, pageShift: snapshot2.pageShift }));
-    const closing = identical ? "Compare the images before approving." : "Compare the images and confirm the change is intended before approving.";
-    return `<div class="verdict v-size"><span>Size changed \u2014 ${change}${dom}: ${reading}. ${closing}</span></div>`;
-  }
-  if (snapshot2.autoPassed && snapshot2.dom?.changed && snapshot2.dom.summary) {
-    return `<div class="verdict v-pass"><span>Auto-passed via the <code>${escapeHtml(snapshot2.autoPassed)}</code> criterion \u2014 within the configured tolerance, but the DOM differs (${escapeHtml(summarizeDom(snapshot2.dom.summary))}). Nothing to approve; check the tolerance is meant to cover a markup change.</span></div>`;
-  }
-  if (snapshot2.dom?.styleCheck === "mismatch" && snapshot2.dom.styleChanges && !snapshot2.dom.changed) {
-    const n = snapshot2.dom.styleChanges.count;
-    const first = snapshot2.dom.styleChanges.elements[0];
-    const el = first ? `<code>${escapeHtml(first.split(" > ").slice(-1)[0])}</code>` : "";
-    return `<div class="verdict v-style"><span>Style-only change \u2014 a real change, not noise: ${n} element${n === 1 ? "" : "s"} restyled with identical DOM${el ? ` (${el}${n > 1 ? ", \u2026" : ""})` : ""}. Confirm it's intended before approving.</span></div>`;
-  }
-  if (snapshot2.pageShift) {
-    const p = snapshot2.pageShift;
-    return `<div class="verdict v-shift"><span>Layout shift \u2014 everything below y=${p.belowY} moved ${p.dy > 0 ? "down" : "up"} ${Math.abs(p.dy)}px (${p.count} elements together). Look <em>above</em> that line for inserted or removed content; the moved elements themselves are unchanged.</span></div>`;
-  }
-  if (snapshot2.dom?.changed && snapshot2.dom.summary) {
-    return `<div class="verdict v-structural"><span>Structural change \u2014 the DOM differs (${escapeHtml(summarizeDom(snapshot2.dom.summary))}). Review the diff and confirm the change is intended before approving.</span></div>`;
-  }
-  if (snapshot2.dom?.noiseHint) {
-    if (snapshot2.dom.styleCheck === "match") {
-      const shape = diffShape(snapshot2);
-      const next = snapshot2.status === "changed" ? "Compare the images before approving." : "Compare the images before relying on the auto-pass.";
-      if (shape.kind === "concentrated") {
-        return `<div class="verdict v-unexplained"><span>Diff concentrated in one area \u2014 the DOM and computed styles are identical, but ${describeRegions(shape)}, changed. Render noise is small and scattered, so this is a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). ${next}</span></div>`;
-      }
-      if (shape.kind === "large") {
-        return `<div class="verdict v-unexplained"><span>Large diff \u2014 the DOM and computed styles are identical, but ${snapshot2.diffPercent.toFixed(2)}% of pixels differ, spread across the page: more than render noise usually changes. Often fonts or rendering that differ between the machines that captured the baseline and the current image; it can also be a bad capture or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). ${next}</span></div>`;
-      }
-      return `<div class="verdict v-noise"><span>Likely render noise \u2014 pixels differ but the DOM and computed styles are identical and the diff is small and scattered (anti-aliasing, font hinting). Worth a glance, not a block.</span></div>`;
-    }
-    return `<div class="verdict v-unverified"><span>Styles not compared \u2014 could be render noise or a stylesheet-only change: pixels differ and the DOM is identical, but computed styles were not compared (no comparable style digests on both sides), so a stylesheet-only change is not ruled out. Compare the images before approving.</span></div>`;
-  }
-  if (snapshot2.autoPassed) {
-    return `<div class="verdict v-pass"><span>Auto-passed via the <code>${escapeHtml(snapshot2.autoPassed)}</code> criterion \u2014 reported for transparency, no action needed.</span></div>`;
+  for (const read of PAGE_READINGS) {
+    const verdict = read(snapshot2);
+    if (verdict !== null) return verdict;
   }
   return "";
+}
+function domChangeSummary(dom) {
+  return dom?.changed && dom.summary ? escapeHtml(summarizeDom(dom.summary)) : null;
+}
+function passedVerdict(snapshot2) {
+  if (snapshot2.status !== "passed" || snapshot2.autoPassed) return null;
+  const summary2 = domChangeSummary(snapshot2.dom);
+  if (!summary2) return "";
+  return `<div class="verdict v-pass"><span>Passed \u2014 nothing visible changed, but the DOM differs (${summary2}): hidden or off-screen content, or markup with no painted effect. Nothing to approve; worth knowing if the change was meant to be visible.</span></div>`;
+}
+function newVerdict(snapshot2) {
+  if (snapshot2.status !== "new") return null;
+  return `<div class="verdict v-new"><span>First capture \u2014 no baseline yet. Review the image, then approve to make it the baseline.</span></div>`;
+}
+function sizeVerdict(snapshot2) {
+  const sm = snapshot2.sizeMismatch;
+  if (!sm) return null;
+  const change = `${escapeHtml(describeSizeChange(sm))} (${escapeHtml(formatSizes(sm))})`;
+  if (sizeMismatchKind(sm) === "width") {
+    return `<div class="verdict v-size"><span>Size changed \u2014 ${change} between the two captures, so this is not a page change. Re-capture at the baseline's viewport and device scale, or re-baseline if the new size is intended.</span></div>`;
+  }
+  const identical = Boolean(snapshot2.dom && !snapshot2.dom.changed);
+  const summary2 = domChangeSummary(snapshot2.dom);
+  const dom = summary2 ? `; DOM ${summary2}` : identical ? "; DOM identical" : "";
+  const reading = escapeHtml(explainHeightChange(sm, { dom: snapshot2.dom, pageShift: snapshot2.pageShift }));
+  const closing = identical ? "Compare the images before approving." : "Compare the images and confirm the change is intended before approving.";
+  return `<div class="verdict v-size"><span>Size changed \u2014 ${change}${dom}: ${reading}. ${closing}</span></div>`;
+}
+function autoPassedDomVerdict(snapshot2) {
+  const summary2 = domChangeSummary(snapshot2.dom);
+  if (!snapshot2.autoPassed || !summary2) return null;
+  return `<div class="verdict v-pass"><span>Auto-passed via the <code>${escapeHtml(snapshot2.autoPassed)}</code> criterion \u2014 within the configured tolerance, but the DOM differs (${summary2}). Nothing to approve; check the tolerance is meant to cover a markup change.</span></div>`;
+}
+function styleOnlyVerdict(snapshot2) {
+  const dom = snapshot2.dom;
+  if (dom?.styleCheck !== "mismatch" || !dom.styleChanges || dom.changed) return null;
+  const n = dom.styleChanges.count;
+  return `<div class="verdict v-style"><span>Style-only change \u2014 a real change, not noise: ${n} element${n === 1 ? "" : "s"} restyled with identical DOM${restyledElement(dom.styleChanges)}. Confirm it's intended before approving.</span></div>`;
+}
+function restyledElement(changes) {
+  const first = changes.elements[0];
+  if (!first) return "";
+  return ` (<code>${escapeHtml(first.split(" > ").slice(-1)[0])}</code>${changes.count > 1 ? ", \u2026" : ""})`;
+}
+function layoutShiftVerdict(snapshot2) {
+  const p = snapshot2.pageShift;
+  if (!p) return null;
+  return `<div class="verdict v-shift"><span>Layout shift \u2014 everything below y=${p.belowY} moved ${p.dy > 0 ? "down" : "up"} ${Math.abs(p.dy)}px (${p.count} elements together). Look <em>above</em> that line for inserted or removed content; the moved elements themselves are unchanged.</span></div>`;
+}
+function structuralVerdict(snapshot2) {
+  const summary2 = domChangeSummary(snapshot2.dom);
+  if (!summary2) return null;
+  return `<div class="verdict v-structural"><span>Structural change \u2014 the DOM differs (${summary2}). Review the diff and confirm the change is intended before approving.</span></div>`;
+}
+function identicalDomVerdict(snapshot2) {
+  if (!snapshot2.dom?.noiseHint) return null;
+  if (snapshot2.dom.styleCheck !== "match") {
+    return `<div class="verdict v-unverified"><span>Styles not compared \u2014 could be render noise or a stylesheet-only change: pixels differ and the DOM is identical, but computed styles were not compared (no comparable style digests on both sides), so a stylesheet-only change is not ruled out. Compare the images before approving.</span></div>`;
+  }
+  const shape = diffShape(snapshot2);
+  const next = snapshot2.status === "changed" ? "Compare the images before approving." : "Compare the images before relying on the auto-pass.";
+  if (shape.kind === "concentrated") {
+    return `<div class="verdict v-unexplained"><span>Diff concentrated in one area \u2014 the DOM and computed styles are identical, but ${describeRegions(shape)}, changed. Render noise is small and scattered, so this is a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). ${next}</span></div>`;
+  }
+  if (shape.kind === "large") {
+    return `<div class="verdict v-unexplained"><span>Large diff \u2014 the DOM and computed styles are identical, but ${snapshot2.diffPercent.toFixed(2)}% of pixels differ, spread across the page: more than render noise usually changes. It can be fonts or rendering that differ between the machines that captured the baseline and the current image, a bad capture, or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). ${next}</span></div>`;
+  }
+  return `<div class="verdict v-noise"><span>Likely render noise \u2014 pixels differ but the DOM and computed styles are identical and the diff is small and scattered (anti-aliasing, font hinting). Worth a glance, not a block.</span></div>`;
+}
+function autoPassedVerdict(snapshot2) {
+  if (!snapshot2.autoPassed) return null;
+  return `<div class="verdict v-pass"><span>Auto-passed via the <code>${escapeHtml(snapshot2.autoPassed)}</code> criterion \u2014 reported for transparency, no action needed.</span></div>`;
 }
 function summarizeDom(s) {
   const parts = [];
@@ -152009,11 +152070,11 @@ function renderDomHint(snapshot2) {
   if (s.removed > 0) parts.push(`${s.removed} removed`);
   if (s.attributeChanges > 0) parts.push(`${s.attributeChanges} attribute change${s.attributeChanges === 1 ? "" : "s"}`);
   if (s.textChanges) parts.push(`${s.textChanges} text change${s.textChanges === 1 ? "" : "s"}`);
-  const alsoRestyled = styleChanges ? ` Computed styles also changed on ${styleChanges.count} element${styleChanges.count === 1 ? "" : "s"}: ${restyled}.` : "";
+  const alsoRestyled2 = styleChanges ? ` Computed styles also changed on ${styleChanges.count} element${styleChanges.count === 1 ? "" : "s"}: ${restyled}.` : "";
   return `
     <div class="dom-hint changed" title="Structural DOM changes detected alongside the pixel diff.">
       <span class="label">DOM changed</span>
-      <span class="summary">\u2014 ${escapeHtml(parts.join(", ") || "structural difference")}.${alsoRestyled}</span>
+      <span class="summary">\u2014 ${escapeHtml(parts.join(", ") || "structural difference")}.${alsoRestyled2}</span>
     </div>`;
 }
 function renderEnvironment(snapshot2) {
@@ -152391,7 +152452,7 @@ function compareCaptures(projectRoot, reportDir) {
   return report;
 }
 function comparedByActionNotice(captures) {
-  return `> **Compared by the TestivAI action.** This run wrote no \`results.json\` (its compare step most likely did not run because a test failed), so the action compared the ${plural3(captures, "capture")} in \`.testivai/temp/\` against the committed baselines, with \`.testivai/config.json\`. To compare in your own step, run it with \`if: \${{ !cancelled() }}\`.
+  return `> **Compared by the TestivAI action.** This run wrote no \`results.json\` (its compare step most likely did not run because a test failed), so the action compared the ${plural4(captures, "capture")} in \`.testivai/temp/\` against the committed baselines, with \`.testivai/config.json\`. To compare in your own step, run it with \`if: \${{ !cancelled() }}\`.
 
 `;
 }
@@ -152401,7 +152462,7 @@ function code(text2) {
   if (t.length > 500) t = `${t.slice(0, 499)}\u2026`;
   return `\`${t}\``;
 }
-function plural3(n, word) {
+function plural4(n, word) {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 function whatIsMissing(reason, resultsPath) {
@@ -152410,11 +152471,11 @@ function whatIsMissing(reason, resultsPath) {
     case "no-captures":
       return `${notFound}, and there were no captures in \`.testivai/temp/\` to compare.`;
     case "shard":
-      return `${notFound}, and the ${plural3(reason.captures, "capture")} in \`.testivai/temp/\` are shard ${reason.shard.current} of ${reason.shard.total} only. Comparing one shard's slice would report every other shard's baseline as missing, so the action did not compare them.`;
+      return `${notFound}, and the ${plural4(reason.captures, "capture")} in \`.testivai/temp/\` are shard ${reason.shard.current} of ${reason.shard.total} only. Comparing one shard's slice would report every other shard's baseline as missing, so the action did not compare them.`;
     case "incomplete-merge":
-      return `${notFound}, and the ${plural3(reason.captures, "capture")} in \`.testivai/temp/\` were merged from ${reason.seen.length} of ${reason.total} shards (${missingShards(reason)}). Comparing part of the suite would report every missing shard's baseline as missing, so the action did not compare them.`;
+      return `${notFound}, and the ${plural4(reason.captures, "capture")} in \`.testivai/temp/\` were merged from ${reason.seen.length} of ${reason.total} shards (${missingShards(reason)}). Comparing part of the suite would report every missing shard's baseline as missing, so the action did not compare them.`;
     case "compare-failed":
-      return `${notFound}, and the action could not compare the ${plural3(reason.captures, "capture")} in \`.testivai/temp/\`: ${code(reason.error)}`;
+      return `${notFound}, and the action could not compare the ${plural4(reason.captures, "capture")} in \`.testivai/temp/\`: ${code(reason.error)}`;
   }
 }
 function missingShards(reason) {

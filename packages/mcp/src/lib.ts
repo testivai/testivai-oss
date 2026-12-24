@@ -521,41 +521,62 @@ export function environmentLines(snapshots: SnapshotResult[]): string[] {
 /** The verdict from the page-side signals alone (pixels, DOM, styles, size). */
 function pageVerdict(snapshot: SnapshotResult): string {
   const pct = snapshot.diffPercent !== undefined ? `${snapshot.diffPercent.toFixed(2)}% pixels differ` : 'pixels differ';
-  const notCompared = stylesNotCompared(snapshot.dom);
-  const shape = matchedStylesShape(snapshot);
-  if (snapshot.status === 'passed') {
-    // A DOM change never decides the status: the pixels do. A pass whose DOM
-    // differs is information, with nothing to approve.
-    const domChanged = snapshot.dom?.changed && snapshot.dom.summary ? domSummaryDetail(snapshot.dom.summary) : null;
-    if (!snapshot.autoPassed) {
-      return domChanged
-        ? `passed — nothing visible changed, but the DOM differs (${domChanged}): hidden or off-screen content, or markup with no painted effect; nothing to approve`
-        : 'passed — no visual change';
-    }
-    // An auto-pass is a configured tolerance: the pixel diff is still there.
-    const verdict = `passed — auto-passed by the configured '${snapshot.autoPassed}' criterion: ${pct}, within its tolerance`;
-    if (domChanged) {
-      return `${verdict}; the DOM also changed (${domChanged}) — nothing to approve, but check the tolerance is meant to cover a markup change`;
-    }
-    if (snapshot.autoPassed === 'noise' && notCompared) {
-      return `${verdict}; styles were not compared (${NOT_COMPARED_REASON[notCompared]}), so a stylesheet-only change is not ruled out — look at the diff`;
-    }
-    // A noise auto-pass from before noiseAutoPass refused concentrated diffs.
-    if (snapshot.autoPassed === 'noise' && shape?.kind === 'concentrated') {
-      return `${verdict}; but the diff is concentrated in one area (${describeRegions(shape)}), which render noise is not — look at the diff`;
-    }
-    return verdict;
-  }
+  if (snapshot.status === 'passed') return passedVerdict(snapshot, pct);
   if (snapshot.status === 'new') return 'new snapshot — no baseline yet; a human should review and approve it';
   // A size change outranks every other reading: the diff is on a padded
   // canvas, so shape, noise hint and style check describe the padding.
   if (snapshot.sizeMismatch) return `changed (${pct}) — ${sizeChangeVerdict(snapshot)}`;
+  return identicalDomVerdict(snapshot, pct) ?? domVerdict(snapshot, pct);
+}
+
+/**
+ * A passed snapshot. A DOM change never decides the status: the pixels do. A
+ * pass whose DOM differs is information, with nothing to approve.
+ */
+function passedVerdict(snapshot: SnapshotResult, pct: string): string {
+  const domChanged = snapshot.dom?.changed && snapshot.dom.summary ? domSummaryDetail(snapshot.dom.summary) : null;
+  if (!snapshot.autoPassed) {
+    return domChanged
+      ? `passed — nothing visible changed, but the DOM differs (${domChanged}): hidden or off-screen content, or markup with no painted effect; nothing to approve`
+      : 'passed — no visual change';
+  }
+  // An auto-pass is a configured tolerance: the pixel diff is still there.
+  const verdict = `passed — auto-passed by the configured '${snapshot.autoPassed}' criterion: ${pct}, within its tolerance`;
+  if (domChanged) {
+    return `${verdict}; the DOM also changed (${domChanged}) — nothing to approve, but check the tolerance is meant to cover a markup change`;
+  }
+  return verdict + noiseAutoPassCaveat(snapshot);
+}
+
+/** What a noise auto-pass did not rule out: styles not compared, or a diff in one area; '' otherwise. */
+function noiseAutoPassCaveat(snapshot: SnapshotResult): string {
+  if (snapshot.autoPassed !== 'noise') return '';
+  const notCompared = stylesNotCompared(snapshot.dom);
+  if (notCompared) {
+    return `; styles were not compared (${NOT_COMPARED_REASON[notCompared]}), so a stylesheet-only change is not ruled out — look at the diff`;
+  }
+  const shape = matchedStylesShape(snapshot);
+  // A noise auto-pass from before noiseAutoPass refused concentrated diffs.
+  if (shape?.kind === 'concentrated') {
+    return `; but the diff is concentrated in one area (${describeRegions(shape)}), which render noise is not — look at the diff`;
+  }
+  return '';
+}
+
+/**
+ * A changed snapshot whose DOM carries the noise hint: styles not compared,
+ * or matching styles with a diff concentrated in one area, large, or small
+ * and scattered (likely render noise). Null for any other snapshot.
+ */
+function identicalDomVerdict(snapshot: SnapshotResult, pct: string): string | null {
+  const notCompared = stylesNotCompared(snapshot.dom);
   if (notCompared) {
     return (
       `changed (${pct}) but the DOM is structurally identical and styles were not compared (${NOT_COMPARED_REASON[notCompared]}) — ` +
       'could be render noise or a stylesheet-only change; look at the diff before approving'
     );
   }
+  const shape = matchedStylesShape(snapshot);
   if (shape?.kind === 'concentrated') {
     return (
       `changed (${pct}) — the DOM and computed styles both match, but the diff is concentrated in one area (${describeRegions(shape)}): ` +
@@ -565,36 +586,38 @@ function pageVerdict(snapshot: SnapshotResult): string {
   if (shape?.kind === 'large') {
     return (
       `changed (${pct}) — the DOM and computed styles both match, but the diff is large (over ${NOISE_MAX_DIFF_PERCENT}% of pixels, spread across the page), ` +
-      'more than render noise usually changes: often fonts or rendering that differ between machines, a bad capture, ' +
-      'or a change the style check does not cover; compare the images (get_diff) before approving'
+      'more than render noise usually changes: it can be fonts or rendering that differ between machines, a bad capture, ' +
+      `or a change the style check does not cover (${STYLE_CHECK_DOES_NOT_COVER}); compare the images (get_diff) before approving`
     );
   }
   if (snapshot.dom?.noiseHint) {
     return `changed (${pct}) but the DOM and computed styles both match and the diff is small and scattered — likely render noise (font hinting, anti-aliasing); mention it, don't block`;
   }
-  if (snapshot.dom?.changed) {
-    const s = snapshot.dom.summary;
-    const detail = s ? ` (${domSummaryDetail(s)})` : '';
+  return null;
+}
+
+/** A changed snapshot without the noise hint: what the DOM and the style check say. */
+function domVerdict(snapshot: SnapshotResult, pct: string): string {
+  const dom = snapshot.dom;
+  if (!dom) return `changed (${pct}) — no DOM data; treat as needing human review`;
+  if (dom.changed) {
+    const detail = dom.summary ? ` (${domSummaryDetail(dom.summary)})` : '';
     return `changed (${pct}) and the DOM changed${detail} — a real structural change; confirm it is intended before approving`;
   }
   // Style-only change: the DOM is identical but computed styles differ. This is
   // a real change, not noise, and the HTML report has always said so — the
   // agent-facing verdict used to fall through to "no DOM data" here, which both
   // contradicted the report and hid the signal agents most need.
-  if (snapshot.dom?.styleCheck === 'mismatch') {
-    const n = snapshot.dom.styleChanges?.count ?? 0;
-    const els = snapshot.dom.styleChanges?.elements?.slice(0, 3).join(', ');
-    const detail = els ? ` (${els}${n > 3 ? ', …' : ''})` : '';
-    return `changed (${pct}) — style-only change: ${n} element${n === 1 ? '' : 's'} restyled with identical DOM${detail}; a real change, not noise — confirm it is intended before approving`;
-  }
-  if (snapshot.dom) {
-    const why =
-      snapshot.dom.styleCheck === 'unavailable'
-        ? ' and no element map was captured on both sides, so the style check could not run'
-        : '';
-    return `changed (${pct}) but the DOM is identical${why} — treat as needing human review`;
-  }
-  return `changed (${pct}) — no DOM data; treat as needing human review`;
+  if (dom.styleCheck === 'mismatch') return styleOnlyVerdict(dom, pct);
+  const why = dom.styleCheck === 'unavailable' ? ' and no element map was captured on both sides, so the style check could not run' : '';
+  return `changed (${pct}) but the DOM is identical${why} — treat as needing human review`;
+}
+
+function styleOnlyVerdict(dom: DomInfo, pct: string): string {
+  const n = dom.styleChanges?.count ?? 0;
+  const els = dom.styleChanges?.elements?.slice(0, 3).join(', ');
+  const detail = els ? ` (${els}${n > 3 ? ', …' : ''})` : '';
+  return `changed (${pct}) — style-only change: ${n} element${n === 1 ? '' : 's'} restyled with identical DOM${detail}; a real change, not noise — confirm it is intended before approving`;
 }
 
 /** Resolve a report-relative image path safely inside the report dir. */
@@ -769,11 +792,45 @@ export function explainSnapshot(root: string, name: string): SnapshotExplanation
   if (!results) return null;
   const snapshot = results.snapshots.find((s) => s.name === name);
   if (!snapshot) return missingBaselineNames(results).includes(name) ? explainMissingBaseline(root, results, name) : null;
+  return explainResult(snapshot, results);
+}
 
-  const regions = [...(snapshot.regions ?? [])]
-    .sort((a, b) => b.width * b.height - a.width * a.height)
-    .slice(0, 10);
+/** The layered explanation of one snapshot of the latest results. */
+function explainResult(snapshot: SnapshotResult, results: ResultsFile): SnapshotExplanation {
+  const envChange = snapshotEnvironmentChange(snapshot);
+  const drift = isRenderingDrift(snapshot);
+  const element = elementLayer(snapshot);
+  return {
+    name: snapshot.name,
+    status: snapshot.status,
+    verdict: verdictFor(snapshot),
+    layers: {
+      pixel: pixelLayer(snapshot),
+      environment: snapshot.environment ? explainEnvironment(snapshot, envChange, drift) : null,
+      element,
+      dom: snapshot.dom ?? null,
+      health: snapshot.captureHealth ?? null,
+    },
+    guidance: guidanceFor({ snapshot, results, envChange, drift, element }),
+  };
+}
 
+/** The pixel layer of explain_snapshot: the ten largest regions, and the shape of a diff that is changed or auto-passed. */
+function pixelLayer(snapshot: SnapshotResult): SnapshotExplanation['layers']['pixel'] {
+  const regions = [...(snapshot.regions ?? [])].sort((a, b) => b.width * b.height - a.width * a.height).slice(0, 10);
+  return {
+    diffPercent: snapshot.diffPercent ?? null,
+    regionCount: snapshot.regions?.length ?? 0,
+    regions,
+    shape: snapshot.status === 'changed' || snapshot.autoPassed ? diffShape(snapshot) : null,
+    sizeMismatch: snapshot.sizeMismatch ?? null,
+  };
+}
+
+type ElementLayer = SnapshotExplanation['layers']['element'];
+
+/** The element layer of explain_snapshot: the page shift, and up to ten shifted and ten changed selectors. */
+function elementLayer(snapshot: SnapshotResult): ElementLayer {
   const shifted = new Set<string>();
   const changed = new Set<string>();
   for (const r of snapshot.regions ?? []) {
@@ -781,195 +838,278 @@ export function explainSnapshot(root: string, name: string): SnapshotExplanation
       (el.role === 'shifted' ? shifted : changed).add(el.selector);
     }
   }
+  return {
+    pageShift: snapshot.pageShift ?? null,
+    shiftedSelectors: [...shifted].slice(0, 10),
+    changedSelectors: [...changed].slice(0, 10),
+  };
+}
 
-  const guidance: string[] = [];
-  // An unhealthy capture first: what it shows is not the page as built.
+/** What the guidance is read from. */
+interface GuidanceContext {
+  snapshot: SnapshotResult;
+  results: ResultsFile;
+  /** The rendering changes since the baseline, worded; null without one. */
+  envChange: string | null;
+  drift: boolean;
+  element: ElementLayer;
+}
+
+/**
+ * The guidance readings, in the order explain_snapshot gives them: an
+ * unhealthy capture first (what it shows is not the page as built), then a
+ * first capture, the environment, a size change, the identical-DOM readings,
+ * restyled elements, shifts, a DOM change, an auto-pass and the warnings.
+ */
+const GUIDANCE: ReadonlyArray<(context: GuidanceContext) => string[]> = [
+  healthGuidance,
+  newSnapshotGuidance,
+  environmentGuidance,
+  sizeGuidance,
+  pixelReadingGuidance,
+  styleGuidance,
+  shiftGuidance,
+  domChangeGuidance,
+  autoPassGuidance,
+  warningsGuidance,
+];
+
+function guidanceFor(context: GuidanceContext): string[] {
+  return [...GUIDANCE.flatMap((read) => read(context)), 'Baseline approval is a human decision: propose, do not auto-approve.'];
+}
+
+function healthGuidance({ snapshot }: GuidanceContext): string[] {
   const unhealthy = captureHealthReading(snapshot.captureHealth);
-  if (unhealthy?.sameOnBothSides) {
+  if (!unhealthy) return [];
+  if (unhealthy.sameOnBothSides) {
     // The baseline failed the same way, so the failure is not the change under test.
-    guidance.push(
+    return [
       `Unhealthy capture, the same on both sides: ${unhealthy.detail}. ` +
         `Neither image shows the page as built, but both are missing the same assets, so the diff compares like with like: ${unhealthy.next}.`,
-    );
-  } else if (unhealthy) {
-    guidance.push(
-      `Unhealthy capture: ${unhealthy.detail}. The capture does not show the page as built, so this diff is not render noise and says nothing reliable about the page: ` +
-        `${unhealthy.next}. If the change under test touched the asset that failed (moved, renamed or removed a font or stylesheet, or changed its path), it is a bug in that change.`,
+    ];
+  }
+  return [
+    `Unhealthy capture: ${unhealthy.detail}. The capture does not show the page as built, so this diff is not render noise and says nothing reliable about the page: ` +
+      `${unhealthy.next}. If the change under test touched the asset that failed (moved, renamed or removed a font or stylesheet, or changed its path), it is a bug in that change.`,
+  ];
+}
+
+function newSnapshotGuidance({ snapshot, results }: GuidanceContext): string[] {
+  if (snapshot.status !== 'new') return [];
+  const lines = ['No baseline exists yet — this is a first capture, not a regression. A human should review and approve it.'];
+  // The other half of a rename: read on its own it would look like something to approve.
+  const missing = missingBaselineNames(results);
+  if (missing.length > 0) {
+    const shown = missing.slice(0, 10).join(', ') + (missing.length > 10 ? ', …' : '');
+    lines.push(
+      `Missing baselines this run (no capture): ${shown}. If this new snapshot is one of them under another name, it is a rename: judge the two together before approving it.`,
     );
   }
-  if (snapshot.status === 'new') {
-    guidance.push('No baseline exists yet — this is a first capture, not a regression. A human should review and approve it.');
-    // The other half of a rename: read on its own it would look like something to approve.
-    const missing = missingBaselineNames(results);
-    if (missing.length > 0) {
-      const shown = missing.slice(0, 10).join(', ') + (missing.length > 10 ? ', …' : '');
-      guidance.push(
-        `Missing baselines this run (no capture): ${shown}. If this new snapshot is one of them under another name, it is a rename: judge the two together before approving it.`,
-      );
-    }
-  }
-  const notCompared = stylesNotCompared(snapshot.dom);
-  const shape = matchedStylesShape(snapshot);
-  // The DOM signal is computed before the pass criteria, so a passed snapshot
-  // can still carry noiseHint. The noise / styles-not-compared reading is for
-  // a diff pending review; a passed snapshot has nothing pending approval
-  // (an auto-pass gets its own line below), so the verdict and guidance agree.
-  const pending = snapshot.status === 'changed';
-  // Capture provenance first: drift replaces the noise reading below.
-  const envChange = snapshotEnvironmentChange(snapshot);
-  const drift = isRenderingDrift(snapshot);
-  if (snapshot.environment?.policy === 'strict' && envChange) {
-    guidance.push(
+  return lines;
+}
+
+/**
+ * Capture provenance: environmentPolicy "strict", then rendering drift (which
+ * replaces the noise reading) or the change as context for a diff that is
+ * changed or auto-passed.
+ */
+function environmentGuidance({ snapshot, envChange, drift }: GuidanceContext): string[] {
+  if (!envChange) return [];
+  const lines: string[] = [];
+  if (snapshot.environment?.policy === 'strict') {
+    lines.push(
       `environmentPolicy is "strict" and the environment changed since the baseline (${envChange}), so this snapshot is changed whatever its pixels say. ` +
         "Approving re-baselines it in this environment; otherwise capture it in the baseline's environment.",
     );
   }
-  if (drift && envChange) {
-    guidance.push(
+  if (drift) {
+    lines.push(
       `Rendering drift: the environment changed since the baseline (${envChange}) and the DOM and computed styles match, so the machine changed, not the page. ` +
         'Compare the images (get_diff): if they match apart from rendering (glyph edges, font weight, subpixel layout), the baseline needs re-approving in this environment ' +
         'once the human agrees; if something else differs, it is not drift alone. Do not call it render noise.',
     );
-  } else if (envChange && (pending || snapshot.autoPassed)) {
-    guidance.push(`The environment also changed since the baseline (${envChange}), which can add rendering differences of its own: weigh it, but it does not explain a DOM or style change.`);
+  } else if (snapshot.status === 'changed' || snapshot.autoPassed) {
+    lines.push(`The environment also changed since the baseline (${envChange}), which can add rendering differences of its own: weigh it, but it does not explain a DOM or style change.`);
   }
-  // A size change (the pixel layers describe the padding) or rendering drift
-  // (the reading is the environment's) replaces the shape, noise and
-  // styles-not-compared readings below.
-  const pixelReadingReplaced = snapshot.sizeMismatch !== undefined || drift;
-  if (snapshot.sizeMismatch) {
-    const sm = snapshot.sizeMismatch;
-    const sizes = `The current capture is ${sm.candidate.width}×${sm.candidate.height}, the baseline ${sm.baseline.width}×${sm.baseline.height}: ${describeSizeChange(sm)}.`;
-    if (sizeMismatchKind(sm) === 'width') {
-      guidance.push(
-        `${sizes} The two were padded to the larger size and every padded pixel counts as changed, so diffPercent, the regions and the diff image describe the padding, not the page. ` +
-          "This is not a page change: re-capture at the baseline's viewport and device scale, or re-baseline if the new size is intended.",
-      );
-    } else {
-      // The band is the new height, not where the change is (explainHeightChange).
-      const grew = sm.candidate.height > sm.baseline.height;
-      const reading = explainHeightChange(sm, { dom: snapshot.dom, pageShift: snapshot.pageShift });
-      guidance.push(
-        `${sizes} The two were padded to the larger size, so diffPercent, the regions and the diff image describe the ${grew ? 'added' : 'missing'} band before anything else. ` +
-          `${reading.charAt(0).toUpperCase()}${reading.slice(1)}.`,
-      );
-    }
+  return lines;
+}
+
+function sizeGuidance({ snapshot }: GuidanceContext): string[] {
+  const sm = snapshot.sizeMismatch;
+  if (!sm) return [];
+  const sizes = `The current capture is ${sm.candidate.width}×${sm.candidate.height}, the baseline ${sm.baseline.width}×${sm.baseline.height}: ${describeSizeChange(sm)}.`;
+  if (sizeMismatchKind(sm) === 'width') {
+    return [
+      `${sizes} The two were padded to the larger size and every padded pixel counts as changed, so diffPercent, the regions and the diff image describe the padding, not the page. ` +
+        "This is not a page change: re-capture at the baseline's viewport and device scale, or re-baseline if the new size is intended.",
+    ];
   }
-  if (pending && !pixelReadingReplaced && notCompared) {
-    const why = notCompared === 'absent' ? 'these results have no style check' : 'no comparable style digests on both sides';
-    guidance.push(
-      'Styles not compared — could be render noise or a stylesheet-only change: pixels differ and the DOM is ' +
-        `structurally identical, but computed styles were not compared (${why}), so a stylesheet-only change is ` +
-        'not ruled out. Do not treat it as noise: compare the images (get_diff) before approving.',
-    );
-  } else if (pending && !pixelReadingReplaced && shape?.kind === 'concentrated' && shape.box) {
-    const regionList = snapshot.regions ?? [];
-    const element = sharedElement(regionList);
-    const mapsTo = element ? `, and ${regionList.length === 1 ? 'the region' : 'every region'} maps to \`${element}\`` : '';
-    guidance.push(
-      'Diff concentrated in one area, which render noise does not do: pixels differ and the DOM is structurally ' +
-        `identical with matching style digests, but ${describeRegions(shape)}, changed (box at x=${shape.box.x}, ` +
-        `y=${shape.box.y})${mapsTo}. Render noise is small and scattered (anti-aliasing and font hinting at glyph edges), ` +
-        'so this is a bad capture (a torn or partly blank render, a shifted band, a bad baseline) or a change the style ' +
-        `check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). Do not treat it as noise: compare the images (get_diff) before approving.`,
-    );
-  } else if (pending && !pixelReadingReplaced && shape?.kind === 'large') {
-    // diffShape treats an unknown size as not small; say so rather than claim a share.
-    const size =
-      snapshot.diffPercent === undefined
-        ? 'the share of pixels that differ is unknown'
-        : `${snapshot.diffPercent.toFixed(2)}% of pixels differ (over ${NOISE_MAX_DIFF_PERCENT}%)`;
-    guidance.push(
-      'Large diff, more than render noise usually changes: pixels differ and the DOM is structurally identical with ' +
-        `matching style digests, but ${size}, spread across the page. That is often fonts or rendering that differ between the ` +
-        'machines that captured the baseline and the current image; it can also be a bad capture or a change the style ' +
-        `check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). Do not treat it as noise: compare the images (get_diff) before approving.`,
-    );
-  } else if (pending && !pixelReadingReplaced && snapshot.dom?.noiseHint) {
-    guidance.push('Pixels differ but the DOM is structurally identical, style digests match, and the diff is small and scattered — likely render noise (anti-aliasing, font hinting). Mention it; do not block on it.');
+  // The band is the new height, not where the change is (explainHeightChange).
+  const grew = sm.candidate.height > sm.baseline.height;
+  const reading = explainHeightChange(sm, { dom: snapshot.dom, pageShift: snapshot.pageShift });
+  return [
+    `${sizes} The two were padded to the larger size, so diffPercent, the regions and the diff image describe the ${grew ? 'added' : 'missing'} band before anything else. ` +
+      `${reading.charAt(0).toUpperCase()}${reading.slice(1)}.`,
+  ];
+}
+
+/**
+ * The identical-DOM readings (styles not compared, concentrated, large, likely
+ * render noise), for a diff pending review only. The DOM signal is computed
+ * before the pass criteria, so a passed snapshot can still carry noiseHint;
+ * it has nothing pending approval (an auto-pass gets its own line), so the
+ * verdict and guidance agree. A size change (the pixel layers describe the
+ * padding) or rendering drift (the reading is the environment's) replaces
+ * them.
+ */
+function pixelReadingGuidance({ snapshot, drift }: GuidanceContext): string[] {
+  if (snapshot.status !== 'changed' || snapshot.sizeMismatch !== undefined || drift) return [];
+  const notCompared = stylesNotCompared(snapshot.dom);
+  if (notCompared) return [notComparedGuidance(notCompared)];
+  const line = matchedStylesGuidance(snapshot);
+  return line ? [line] : [];
+}
+
+function notComparedGuidance(notCompared: 'unavailable' | 'absent'): string {
+  const why = notCompared === 'absent' ? 'these results have no style check' : 'no comparable style digests on both sides';
+  return (
+    'Styles not compared — could be render noise or a stylesheet-only change: pixels differ and the DOM is ' +
+    `structurally identical, but computed styles were not compared (${why}), so a stylesheet-only change is ` +
+    'not ruled out. Do not treat it as noise: compare the images (get_diff) before approving.'
+  );
+}
+
+/** Matching styles: a diff concentrated in one area, large, or small and scattered; null without the noise hint. */
+function matchedStylesGuidance(snapshot: SnapshotResult): string | null {
+  const shape = matchedStylesShape(snapshot);
+  if (shape?.kind === 'concentrated' && shape.box) return concentratedGuidance(snapshot, shape, shape.box);
+  if (shape?.kind === 'large') return largeGuidance(snapshot.diffPercent);
+  if (snapshot.dom?.noiseHint) {
+    return 'Pixels differ but the DOM is structurally identical, style digests match, and the diff is small and scattered — likely render noise (anti-aliasing, font hinting). Mention it; do not block on it.';
   }
-  if (snapshot.dom?.styleCheck === 'mismatch' && snapshot.dom.changed) {
-    // A class or style attribute change: the DOM changed AND elements were
-    // restyled. Never call the DOM identical here.
-    const els = snapshot.dom.styleChanges?.elements?.slice(0, 5).join(', ');
-    guidance.push(`Computed styles also changed on ${snapshot.dom.styleChanges?.count ?? 'some'} element(s)${els ? ` (${els})` : ''} along with the DOM change.`);
-  } else if (snapshot.dom?.styleCheck === 'mismatch') {
-    const els = snapshot.dom.styleChanges?.elements?.slice(0, 5).join(', ');
-    guidance.push(`Computed styles changed on ${snapshot.dom.styleChanges?.count ?? 'some'} element(s)${els ? ` (${els})` : ''} while the DOM stayed identical — a stylesheet-only change. This is REAL, not noise.`);
+  return null;
+}
+
+function concentratedGuidance(snapshot: SnapshotResult, shape: DiffShape, box: NonNullable<DiffShape['box']>): string {
+  const regionList = snapshot.regions ?? [];
+  const element = sharedElement(regionList);
+  const mapsTo = element ? `, and ${regionList.length === 1 ? 'the region' : 'every region'} maps to \`${element}\`` : '';
+  return (
+    'Diff concentrated in one area, which render noise does not do: pixels differ and the DOM is structurally ' +
+    `identical with matching style digests, but ${describeRegions(shape)}, changed (box at x=${box.x}, ` +
+    `y=${box.y})${mapsTo}. Render noise is small and scattered (anti-aliasing and font hinting at glyph edges), ` +
+    'so this is a bad capture (a torn or partly blank render, a shifted band, a bad baseline) or a change the style ' +
+    `check does not cover (${STYLE_CHECK_DOES_NOT_COVER}). Do not treat it as noise: compare the images (get_diff) before approving.`
+  );
+}
+
+function largeGuidance(diffPercent: number | undefined): string {
+  // diffShape treats an unknown size as not small; say so rather than claim a share.
+  const size =
+    diffPercent === undefined
+      ? 'the share of pixels that differ is unknown'
+      : `${diffPercent.toFixed(2)}% of pixels differ (over ${NOISE_MAX_DIFF_PERCENT}%)`;
+  return (
+    'Large diff, more than render noise usually changes: pixels differ and the DOM is structurally identical with ' +
+    `matching style digests, but ${size}, spread across the page. It can be fonts or rendering that differ between the ` +
+    'machines that captured the baseline and the current image, a bad capture, or a change the style check does not ' +
+    `cover (${STYLE_CHECK_DOES_NOT_COVER}). Do not treat it as noise: compare the images (get_diff) before approving.`
+  );
+}
+
+/**
+ * Restyled elements. With a DOM change (a class or style attribute change),
+ * the DOM changed AND elements were restyled: never call the DOM identical
+ * there.
+ */
+function styleGuidance({ snapshot }: GuidanceContext): string[] {
+  const dom = snapshot.dom;
+  if (dom?.styleCheck !== 'mismatch') return [];
+  const on = restyledElements(dom.styleChanges);
+  if (dom.changed) return [`Computed styles also changed on ${on} along with the DOM change.`];
+  return [`Computed styles changed on ${on} while the DOM stayed identical — a stylesheet-only change. This is REAL, not noise.`];
+}
+
+/** "6 element(s) (h1, h2, h3, h4, h5)": the restyled count ("some" when unknown) and up to five of them. */
+function restyledElements(changes: DomInfo['styleChanges']): string {
+  const els = changes?.elements?.slice(0, 5).join(', ');
+  return `${changes?.count ?? 'some'} element(s)${els ? ` (${els})` : ''}`;
+}
+
+/** A page shift places the change; without one, regions that only shifted point upstream. */
+function shiftGuidance({ snapshot, element }: GuidanceContext): string[] {
+  const p = snapshot.pageShift;
+  if (p) {
+    return [
+      `Everything at or below y=${p.belowY} moved ${p.dy > 0 ? 'down' : 'up'} by ${Math.abs(p.dy)}px (${p.count} elements together) — the signature of content inserted or removed above that line. Look there for the root cause, not at the moved elements.`,
+    ];
   }
-  if (snapshot.pageShift) {
-    guidance.push(`Everything at or below y=${snapshot.pageShift.belowY} moved ${snapshot.pageShift.dy > 0 ? 'down' : 'up'} by ${Math.abs(snapshot.pageShift.dy)}px (${snapshot.pageShift.count} elements together) — the signature of content inserted or removed above that line. Look there for the root cause, not at the moved elements.`);
+  if (element.shiftedSelectors.length > 0 && element.changedSelectors.length === 0) {
+    return ['All attributed regions are pure shifts (elements moved, content unchanged) — usually a layout/spacing change upstream, not a content change.'];
   }
-  if (shifted.size > 0 && changed.size === 0 && !snapshot.pageShift) {
-    guidance.push('All attributed regions are pure shifts (elements moved, content unchanged) — usually a layout/spacing change upstream, not a content change.');
-  }
+  return [];
+}
+
+function domChangeGuidance({ snapshot }: GuidanceContext): string[] {
+  const summary = snapshot.dom?.changed ? snapshot.dom.summary : null;
+  if (!summary) return [];
+  const detail = domSummaryDetail(summary);
+  if (snapshot.status === 'changed') return [`The DOM changed structurally (${detail}) — confirm the change is intended before approving.`];
+  if (snapshot.autoPassed) return [];
+  // Passed with no pixel above the threshold: the DOM change is
+  // information, not something to approve.
+  return [
+    `Nothing visible changed (no pixel above the threshold), but the DOM differs (${detail}): hidden or off-screen content, ` +
+      'or markup with no painted effect. Nothing to approve; worth knowing if the change was meant to be visible.',
+  ];
+}
+
+function autoPassGuidance({ snapshot }: GuidanceContext): string[] {
+  if (!snapshot.autoPassed) return [];
+  const caveat = noiseAutoPassGuidance(snapshot);
+  if (caveat) return [caveat];
+  const lines = [`This diff auto-passed via the '${snapshot.autoPassed}' criterion — reported for transparency, no action needed.`];
   if (snapshot.dom?.changed && snapshot.dom.summary) {
-    const detail = domSummaryDetail(snapshot.dom.summary);
-    if (pending) {
-      guidance.push(`The DOM changed structurally (${detail}) — confirm the change is intended before approving.`);
-    } else if (!snapshot.autoPassed) {
-      // Passed with no pixel above the threshold: the DOM change is
-      // information, not something to approve.
-      guidance.push(
-        `Nothing visible changed (no pixel above the threshold), but the DOM differs (${detail}): hidden or off-screen content, ` +
-          'or markup with no painted effect. Nothing to approve; worth knowing if the change was meant to be visible.',
-      );
-    }
+    lines.push(
+      `The DOM also changed (${domSummaryDetail(snapshot.dom.summary)}) within that tolerance. Nothing to approve, but check the tolerance is meant to cover a markup change.`,
+    );
   }
-  if (snapshot.autoPassed === 'noise' && notCompared) {
+  return lines;
+}
+
+/** What a noise auto-pass did not rule out; null otherwise. */
+function noiseAutoPassGuidance(snapshot: SnapshotResult): string | null {
+  if (snapshot.autoPassed !== 'noise') return null;
+  if (stylesNotCompared(snapshot.dom)) {
     // A noise auto-pass that did not require a style match (older results).
-    guidance.push(
+    return (
       "This diff auto-passed via the 'noise' criterion although its styles were not compared, so a " +
-        'stylesheet-only change was not ruled out — compare the images (get_diff) before relying on it.',
+      'stylesheet-only change was not ruled out — compare the images (get_diff) before relying on it.'
     );
-  } else if (snapshot.autoPassed === 'noise' && shape?.kind === 'concentrated') {
-    // A noise auto-pass from before noiseAutoPass refused concentrated diffs.
-    guidance.push(
-      `This diff auto-passed via the 'noise' criterion although it is concentrated in one area (${describeRegions(shape)}), ` +
-        'which render noise is not — compare the images (get_diff) before relying on it.',
-    );
-  } else if (snapshot.autoPassed) {
-    guidance.push(`This diff auto-passed via the '${snapshot.autoPassed}' criterion — reported for transparency, no action needed.`);
-    if (snapshot.dom?.changed && snapshot.dom.summary) {
-      guidance.push(
-        `The DOM also changed (${domSummaryDetail(snapshot.dom.summary)}) within that tolerance. Nothing to approve, but check the tolerance is meant to cover a markup change.`,
-      );
-    }
   }
+  const shape = matchedStylesShape(snapshot);
+  // A noise auto-pass from before noiseAutoPass refused concentrated diffs.
+  if (shape?.kind === 'concentrated') {
+    return (
+      `This diff auto-passed via the 'noise' criterion although it is concentrated in one area (${describeRegions(shape)}), ` +
+      'which render noise is not — compare the images (get_diff) before relying on it.'
+    );
+  }
+  return null;
+}
+
+function warningsGuidance({ snapshot }: GuidanceContext): string[] {
+  const lines: string[] = [];
   const warnings = snapshot.captureHealth?.warnings ?? [];
   if (warnings.length > 0) {
-    guidance.push(
+    lines.push(
       `Capture warnings (they make no capture unhealthy on their own): ${warnings.join('; ')}. A broken image shows as a changed region where it sits: check whether it is where the diff is.`,
     );
   }
   if (snapshot.maskWarnings?.length) {
-    guidance.push(`Mask warnings: ${snapshot.maskWarnings.join('; ')} — some configured masks could not be applied.`);
+    lines.push(`Mask warnings: ${snapshot.maskWarnings.join('; ')} — some configured masks could not be applied.`);
   }
-  guidance.push('Baseline approval is a human decision: propose, do not auto-approve.');
-
-  return {
-    name: snapshot.name,
-    status: snapshot.status,
-    verdict: verdictFor(snapshot),
-    layers: {
-      pixel: {
-        diffPercent: snapshot.diffPercent ?? null,
-        regionCount: snapshot.regions?.length ?? 0,
-        regions,
-        shape: snapshot.status === 'changed' || snapshot.autoPassed ? diffShape(snapshot) : null,
-        sizeMismatch: snapshot.sizeMismatch ?? null,
-      },
-      environment: snapshot.environment ? explainEnvironment(snapshot, envChange, drift) : null,
-      element: {
-        pageShift: snapshot.pageShift ?? null,
-        shiftedSelectors: [...shifted].slice(0, 10),
-        changedSelectors: [...changed].slice(0, 10),
-      },
-      dom: snapshot.dom ?? null,
-      health: snapshot.captureHealth ?? null,
-    },
-    guidance,
-  };
+  return lines;
 }
 
 /** The environment layer of explain_snapshot. */

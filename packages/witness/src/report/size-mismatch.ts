@@ -95,10 +95,10 @@ export interface HeightChangeContext {
  * - a DOM change says what changed (the summary), not where;
  * - an identical DOM means no elements were added or removed: the same
  *   content laid out taller or shorter, by restyled elements when the
- *   computed styles differ; when they match, a size change (which the style
- *   check does not compare) or fonts or rendering that differ between
- *   machines; and a stylesheet change of any kind when styles were not
- *   compared.
+ *   computed styles differ; when they match, a change the style check does
+ *   not compare (such as a size), fonts or rendering that differ between
+ *   machines, or a bad capture, none leaned on; and a stylesheet change of
+ *   any kind when styles were not compared.
  */
 export function explainHeightChange(sm: SizeMismatchInfo, context: HeightChangeContext = {}): string {
   const grew = sm.candidate.height > sm.baseline.height;
@@ -116,12 +116,13 @@ function identicalDomReading(styleCheck: 'match' | 'mismatch' | 'unavailable' | 
   // compares no used sizes (a width, height or flex-basis in px moves with
   // drifted text, so it would read every machine change as a restyle), nor
   // gap, white-space or pseudo-element content. Sizes are examples, not the
-  // only other cause.
+  // only other cause. The three causes are separated by semicolons so the
+  // examples do not read as part of the list of causes.
   if (styleCheck === 'match') {
     return (
       `no elements were added or removed, so the same content is laid out ${taller} ` +
-      '(a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, ' +
-      'or fonts or rendering that differ between machines)'
+      '(a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content; ' +
+      'fonts or rendering that differ between machines; or a bad capture)'
     );
   }
   return (

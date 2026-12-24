@@ -246,7 +246,9 @@ describe('buildComment', () => {
       });
 
       // Also found dogfooding: against baselines from another machine, a page
-      // came out 5 px taller with the DOM and styles identical.
+      // came out 5 px taller with the DOM and styles identical. Another machine
+      // is one cause, not the likely one: the style digest compares no sizes,
+      // so a size regression reads the same. Every cause, none leaned on.
       it('with an identical DOM, the same content laid out taller, never content added', () => {
         const comment = buildComment(
           changedWith({
@@ -255,9 +257,10 @@ describe('buildComment', () => {
           }),
         );
         expect(comment).toContain(
-          '> **Size changed — page grew 5 px** (baseline 1280×871 → current 1280×876): no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content, or fonts or rendering that differ between machines); every pixel of the added band at the bottom counts as changed. Compare the images before approving.',
+          '> **Size changed — page grew 5 px** (baseline 1280×871 → current 1280×876): no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content; fonts or rendering that differ between machines; or a bad capture); every pixel of the added band at the bottom counts as changed. Compare the images before approving.',
         );
         expect(comment).not.toMatch(/content was added|DOM unchanged|likely render noise/);
+        expect(comment).not.toMatch(/\boften\b/i);
       });
 
       it('a width change points at the viewport or device scale and is never called noise', () => {
@@ -476,11 +479,18 @@ describe('verdict lines in the PR comment (layered analysis)', () => {
       },
     );
 
-    it('a large spread-out diff says it is more than render noise usually changes', () => {
-      expect(lineStarting(realComment('font-subpixel-noise-over-1pct'), '> **DOM and styles unchanged')).toBe(
+    // As the HTML report and @testivai/mcp read it: the style digest compares
+    // no sizes, so a width regression on a page whose height did not change
+    // also lands here. All three causes, none leaned on ("often").
+    it('a large spread-out diff says it is more than render noise usually changes, and every cause it can be', () => {
+      const line = lineStarting(realComment('font-subpixel-noise-over-1pct'), '> **DOM and styles unchanged');
+      expect(line).toBe(
         '> **DOM and styles unchanged, but the diff is large** — 1.19% of pixels differ, spread across the page: more than ' +
-          'render noise usually changes (often fonts or rendering that differ between machines). Compare the images before approving.',
+          'render noise usually changes. It can be fonts or rendering that differ between machines, a bad capture, or a change ' +
+          'the style check does not cover (size, overflow, position, transform, text decoration, filters, pseudo-elements, or ' +
+          'images and other assets). Compare the images before approving.',
       );
+      expect(line).not.toMatch(/\boften\b/i);
       expect(realComment('fonts-differ-between-machines')).not.toMatch(NOISE_CLAIMS);
     });
 
@@ -560,6 +570,292 @@ describe('verdict lines in the PR comment (layered analysis)', () => {
       }],
     } as any);
     expect(comment).toContain('DOM unchanged, styles not compared');
+  });
+});
+
+// The whole hint block of one changed snapshot, line by line and in order:
+// every branch of renderDomHintMarkdown (size, style-only, page shift, DOM),
+// and the calls renderEnvironmentAndPageHints makes to it with the size and
+// identical-DOM readings withheld. Pinned exactly, so splitting the function
+// cannot change a word, the order or the blank lines.
+describe('the hint block of a changed snapshot (every reading, exactly)', () => {
+  const hintsOf = (extra: Partial<SnapshotResult>): string => {
+    const comment = buildComment({
+      timestamp: 0,
+      summary: { total: 1, passed: 0, changed: 1, newSnapshots: 0 },
+      snapshots: [{ name: 'page', status: 'changed', diffPercent: 2, ...extra }],
+    });
+    const open = '</summary>\n\n';
+    const start = comment.indexOf(open);
+    const end = comment.indexOf('\n```\n/testivai approve page\n```');
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    return comment.slice(start + open.length, end);
+  };
+  const STYLE_GAPS =
+    'size, overflow, position, transform, text decoration, filters, pseudo-elements, or images and other assets';
+  const sameDom = { changed: false, noiseHint: true, summary: null, styleCheck: 'match' as const };
+  const grown = { baseline: { width: 1280, height: 876 }, candidate: { width: 1280, height: 949 } };
+
+  it('no DOM data, size change or page shift: no hints', () => {
+    expect(hintsOf({})).toBe('');
+  });
+
+  describe('size change', () => {
+    it('width: the viewport or device scale, and nothing about the identical DOM', () => {
+      expect(
+        hintsOf({ sizeMismatch: { baseline: { width: 1280, height: 800 }, candidate: { width: 1440, height: 800 } }, dom: sameDom }),
+      ).toBe(
+        "> **Size changed — width changed 1280 → 1440: viewport or device scale differs** (baseline 1280×800 → current 1440×800), so this is not a page change; the diff is on a padded canvas and does not describe the page. Re-capture at the baseline's viewport and device scale, or re-baseline if the new size is intended.\n\n",
+      );
+    });
+
+    it('equal sizes recorded as a mismatch read as the not-a-page-change line', () => {
+      expect(hintsOf({ sizeMismatch: { baseline: { width: 1280, height: 800 }, candidate: { width: 1280, height: 800 } } })).toBe(
+        "> **Size changed — dimensions unchanged** (baseline 1280×800 → current 1280×800), so this is not a page change; the diff is on a padded canvas and does not describe the page. Re-capture at the baseline's viewport and device scale, or re-baseline if the new size is intended.\n\n",
+      );
+    });
+
+    it('height with an identical DOM: compare the images, and no identical-DOM line on the padded canvas', () => {
+      expect(
+        hintsOf({ sizeMismatch: { baseline: { width: 1280, height: 871 }, candidate: { width: 1280, height: 876 } }, dom: sameDom }),
+      ).toBe(
+        '> **Size changed — page grew 5 px** (baseline 1280×871 → current 1280×876): no elements were added or removed, so the same content is laid out taller (a change the style check does not compare, such as width, height, flex-basis, gap or ::before/::after content; fonts or rendering that differ between machines; or a bad capture); every pixel of the added band at the bottom counts as changed. Compare the images before approving.\n\n',
+      );
+    });
+
+    it('height without DOM data: confirm the change is intended', () => {
+      expect(hintsOf({ sizeMismatch: { baseline: { width: 1280, height: 949 }, candidate: { width: 1280, height: 876 } } })).toBe(
+        '> **Size changed — page shrank 73 px** (baseline 1280×949 → current 1280×876): every pixel of the missing band at the bottom counts as changed, but the change itself can be anywhere on the page. Compare the images and confirm the change is intended before approving.\n\n',
+      );
+    });
+
+    it('height with a page shift: the size line places it, no separate layout-shift line, then the DOM change', () => {
+      expect(
+        hintsOf({
+          sizeMismatch: grown,
+          pageShift: { dy: 73, belowY: 203, count: 25 },
+          dom: { changed: true, noiseHint: false, summary: { added: 1, removed: 0, attributeChanges: 0, textChanges: 1 }, styleCheck: 'match' },
+        }),
+      ).toBe(
+        '> **Size changed — page grew 73 px** (baseline 1280×876 → current 1280×949): everything below y=203 moved down 73 px, so look above that line; every pixel of the added band at the bottom counts as changed. Compare the images and confirm the change is intended before approving.\n' +
+          '> **DOM changed** — 1 added, 1 text change.\n\n',
+      );
+    });
+
+    it('height with a page shift of dy 0: the size line does not place it, so the layout-shift line stays', () => {
+      expect(
+        hintsOf({
+          sizeMismatch: grown,
+          pageShift: { dy: 0, belowY: 100, count: 3 },
+          dom: { changed: true, noiseHint: false, summary: { added: 1, removed: 0, attributeChanges: 0 } },
+        }),
+      ).toBe(
+        '> **Size changed — page grew 73 px** (baseline 1280×876 → current 1280×949): the DOM summary says what changed; every pixel of the added band at the bottom counts as changed, but the change itself can be anywhere on the page. Compare the images and confirm the change is intended before approving.\n' +
+          '> **Layout shift** — everything below y=100 moved up 0px (3 elements together). Look *above* that line for inserted/removed content.\n' +
+          '> **DOM changed** — 1 added.\n\n',
+      );
+    });
+
+    it('a width change and a style-only change: the size line, then the style-only line', () => {
+      expect(
+        hintsOf({
+          sizeMismatch: { baseline: { width: 1280, height: 800 }, candidate: { width: 1440, height: 800 } },
+          dom: { changed: false, noiseHint: false, summary: null, styleCheck: 'mismatch', styleChanges: { count: 1, elements: ['main > h1'] } },
+        }),
+      ).toBe(
+        "> **Size changed — width changed 1280 → 1440: viewport or device scale differs** (baseline 1280×800 → current 1440×800), so this is not a page change; the diff is on a padded canvas and does not describe the page. Re-capture at the baseline's viewport and device scale, or re-baseline if the new size is intended.\n" +
+          '> **Style-only change — real, not noise** — 1 element restyled with identical DOM (`h1`).\n\n',
+      );
+    });
+  });
+
+  describe('style-only change', () => {
+    const styleOnly = (count: number, elements: string[]) => ({
+      dom: { changed: false, noiseHint: false, summary: null, styleCheck: 'mismatch' as const, styleChanges: { count, elements } },
+    });
+
+    it('one element: named by its last selector part', () => {
+      expect(hintsOf(styleOnly(1, ['.hero > h1']))).toBe('> **Style-only change — real, not noise** — 1 element restyled with identical DOM (`h1`).\n\n');
+    });
+
+    it('several elements: the first named, then an ellipsis', () => {
+      expect(hintsOf(styleOnly(3, ['main > button.cta', 'main > a.more', 'footer > p']))).toBe(
+        '> **Style-only change — real, not noise** — 3 elements restyled with identical DOM (`button.cta`, …).\n\n',
+      );
+    });
+
+    it('no element selectors: the count alone', () => {
+      expect(hintsOf(styleOnly(2, []))).toBe('> **Style-only change — real, not noise** — 2 elements restyled with identical DOM.\n\n');
+    });
+
+    it('with a page shift: the style-only line, then the layout-shift line, and no DOM line', () => {
+      expect(hintsOf({ ...styleOnly(1, ['h1']), pageShift: { dy: 24, belowY: 80, count: 17 } })).toBe(
+        '> **Style-only change — real, not noise** — 1 element restyled with identical DOM (`h1`).\n' +
+          '> **Layout shift** — everything below y=80 moved down 24px (17 elements together). Look *above* that line for inserted/removed content.\n\n',
+      );
+    });
+
+    it('a style mismatch without the changed elements is no style-only reading', () => {
+      expect(hintsOf({ dom: { changed: false, noiseHint: false, summary: null, styleCheck: 'mismatch' } })).toBe('');
+    });
+  });
+
+  describe('identical DOM', () => {
+    it('styles match, diff concentrated in one area: names the area and what it can be', () => {
+      expect(
+        hintsOf({ diffPercent: 0.3, totalPixels: 1280 * 800, regions: [{ x: 10, y: 20, width: 100, height: 40 }], dom: sameDom }),
+      ).toBe(
+        `> **DOM and styles unchanged, but the diff is concentrated in one area** — 1 region within 100×40 px, 0.4% of the page: a bad capture, or a change the style check does not cover (${STYLE_GAPS}). Compare the images before approving.\n\n`,
+      );
+    });
+
+    it('styles match, diff large and spread out: more than render noise usually changes, and every cause it can be', () => {
+      expect(hintsOf({ diffPercent: 4.5, dom: sameDom })).toBe(
+        `> **DOM and styles unchanged, but the diff is large** — 4.50% of pixels differ, spread across the page: more than render noise usually changes. It can be fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover (${STYLE_GAPS}). Compare the images before approving.\n\n`,
+      );
+    });
+
+    it('styles match, an older results.json (diffPercentage) over 1%: the large reading with that share', () => {
+      expect(hintsOf({ diffPercent: undefined, diffPercentage: 3.25, dom: sameDom })).toBe(
+        `> **DOM and styles unchanged, but the diff is large** — 3.25% of pixels differ, spread across the page: more than render noise usually changes. It can be fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover (${STYLE_GAPS}). Compare the images before approving.\n\n`,
+      );
+    });
+
+    it('styles match, an older results.json (diffPercentage) within 1%: likely render noise', () => {
+      expect(hintsOf({ diffPercent: undefined, diffPercentage: 0.5, dom: sameDom })).toBe(
+        '> **DOM unchanged** — pixel diff is likely render noise (anti-aliasing, font hinting). Styles verified unchanged; the diff is small and scattered.\n\n',
+      );
+    });
+
+    it('styles match, diff small and scattered: likely render noise', () => {
+      expect(hintsOf({ diffPercent: 0.4, dom: sameDom })).toBe(
+        '> **DOM unchanged** — pixel diff is likely render noise (anti-aliasing, font hinting). Styles verified unchanged; the diff is small and scattered.\n\n',
+      );
+    });
+
+    it.each([['unavailable' as const], [undefined]])('styles not compared (styleCheck %s)', (styleCheck) => {
+      expect(hintsOf({ diffPercent: 0.4, dom: { changed: false, noiseHint: true, summary: null, ...(styleCheck ? { styleCheck } : {}) } })).toBe(
+        '> **DOM unchanged, styles not compared** — could be render noise or a stylesheet-only change (no comparable style digests on both sides). Compare the images before approving.\n\n',
+      );
+    });
+
+    it('with a page shift: the layout-shift line first, then the identical-DOM line', () => {
+      expect(hintsOf({ diffPercent: 0.4, pageShift: { dy: -12, belowY: 300, count: 9 }, dom: sameDom })).toBe(
+        '> **Layout shift** — everything below y=300 moved up 12px (9 elements together). Look *above* that line for inserted/removed content.\n' +
+          '> **DOM unchanged** — pixel diff is likely render noise (anti-aliasing, font hinting). Styles verified unchanged; the diff is small and scattered.\n\n',
+      );
+    });
+
+    it('no noise hint (an unchanged DOM read as no evidence of noise): no DOM line', () => {
+      expect(hintsOf({ dom: { changed: false, noiseHint: false, summary: null, styleCheck: 'match' } })).toBe('');
+    });
+  });
+
+  describe('DOM changed', () => {
+    it('every count, in order, singular and plural', () => {
+      expect(hintsOf({ dom: { changed: true, noiseHint: false, summary: { added: 2, removed: 1, attributeChanges: 3, textChanges: 1 } } })).toBe(
+        '> **DOM changed** — 2 added, 1 removed, 3 attribute changes, 1 text change.\n\n',
+      );
+      expect(hintsOf({ dom: { changed: true, noiseHint: false, summary: { added: 0, removed: 0, attributeChanges: 1, textChanges: 2 } } })).toBe(
+        '> **DOM changed** — 1 attribute change, 2 text changes.\n\n',
+      );
+    });
+
+    it('no non-zero count: a structural difference', () => {
+      expect(hintsOf({ dom: { changed: true, noiseHint: false, summary: { added: 0, removed: 0, attributeChanges: 0, textChanges: 0 } } })).toBe(
+        '> **DOM changed** — structural difference.\n\n',
+      );
+    });
+
+    it('restyled elements too: up to three named, then an ellipsis', () => {
+      const restyled = (elements: string[]) =>
+        hintsOf({
+          dom: {
+            changed: true,
+            noiseHint: false,
+            summary: { added: 0, removed: 0, attributeChanges: 1 },
+            styleCheck: 'mismatch',
+            styleChanges: { count: elements.length, elements },
+          },
+        });
+      expect(restyled(['main > a'])).toBe('> **DOM changed** — 1 attribute change. Computed styles also changed on 1 element (`a`).\n\n');
+      expect(restyled(['main > a', 'nav b', 'div > c', 'div > d'])).toBe(
+        '> **DOM changed** — 1 attribute change. Computed styles also changed on 4 elements (`a`, `nav b`, `c`, …).\n\n',
+      );
+    });
+
+    it('no summary: no DOM line', () => {
+      expect(hintsOf({ dom: { changed: true, noiseHint: false, summary: null } })).toBe('');
+    });
+  });
+
+  describe('with the environment readings (size and identical-DOM readings withheld)', () => {
+    const env = (version: string, captureMethod = 'full-page:cdp') => ({
+      os: { platform: 'linux', release: '6.8.0', arch: 'x64' },
+      browser: { name: 'chromium', version },
+      adapter: { name: '@testivai/witness-playwright', version: '2.0.7', captureMethod },
+    });
+    const bump = { delta: ['browser.version'], renderingDelta: ['browser.version'], baseline: env('130.0.6723.58'), candidate: env('141.0.7390.37') };
+    const method = {
+      delta: ['adapter.captureMethod'],
+      renderingDelta: ['adapter.captureMethod'],
+      baseline: env('141.0.7390.37'),
+      candidate: env('141.0.7390.37', 'viewport:webdriver'),
+    };
+    const CAPTURE_METHOD_LINE =
+      '> **Capture method changed** — full page (CDP) → viewport (WebDriver) since the baseline (baseline 1280×2348 → current 1280×720): the size change comes from how the screenshot was taken, not from the page. Re-baseline with this capture method, or capture the way the baseline was.\n\n';
+    const shrunk = { baseline: { width: 1280, height: 2348 }, candidate: { width: 1280, height: 720 } };
+
+    it('capture method changed, identical DOM: that line alone', () => {
+      expect(hintsOf({ sizeMismatch: shrunk, dom: sameDom, environment: method })).toBe(CAPTURE_METHOD_LINE);
+    });
+
+    it('capture method changed, a page shift and a DOM change: the layout-shift line is kept, as the size line is withheld', () => {
+      expect(
+        hintsOf({
+          sizeMismatch: shrunk,
+          pageShift: { dy: -40, belowY: 200, count: 5 },
+          dom: { changed: true, noiseHint: false, summary: { added: 0, removed: 2, attributeChanges: 0 } },
+          environment: method,
+        }),
+      ).toBe(
+        CAPTURE_METHOD_LINE +
+          '> **Layout shift** — everything below y=200 moved up 40px (5 elements together). Look *above* that line for inserted/removed content.\n' +
+          '> **DOM changed** — 2 removed.\n\n',
+      );
+    });
+
+    it('rendering drift with a page shift: the drift line, then the layout-shift line, no identical-DOM line', () => {
+      expect(hintsOf({ diffPercent: 0.4, pageShift: { dy: 2, belowY: 50, count: 4 }, dom: sameDom, environment: bump })).toBe(
+        '> **Rendering drift** — chromium 130.0.6723.58 → 141.0.7390.37 since the baseline, and the DOM and computed styles are identical: the machine changed, not the page. Re-baseline once the images are confirmed to match apart from rendering.\n\n' +
+          '> **Layout shift** — everything below y=50 moved down 2px (4 elements together). Look *above* that line for inserted/removed content.\n\n',
+      );
+    });
+
+    it('strict policy: the policy line, then the page-side readings', () => {
+      expect(
+        hintsOf({ dom: { changed: true, noiseHint: false, summary: { added: 1, removed: 0, attributeChanges: 0 } }, environment: { ...bump, policy: 'strict' } }),
+      ).toBe(
+        '> **Environment changed (strict policy)** — chromium 130.0.6723.58 → 141.0.7390.37 since the baseline; environmentPolicy "strict" makes it changed whatever its pixels say. Approving re-baselines it in this environment.\n\n' +
+          '> **DOM changed** — 1 added.\n\n',
+      );
+    });
+
+    it('a concentrated diff is not drift: its own reading, then the environment change as context', () => {
+      expect(
+        hintsOf({
+          diffPercent: 0.3,
+          totalPixels: 1280 * 800,
+          regions: [{ x: 10, y: 20, width: 100, height: 40 }],
+          dom: sameDom,
+          environment: bump,
+        }),
+      ).toBe(
+        `> **DOM and styles unchanged, but the diff is concentrated in one area** — 1 region within 100×40 px, 0.4% of the page: a bad capture, or a change the style check does not cover (${STYLE_GAPS}). Compare the images before approving.\n\n` +
+          '> The environment also changed since the baseline (chromium 130.0.6723.58 → 141.0.7390.37), which can add rendering differences of its own.\n\n',
+      );
+    });
   });
 });
 

@@ -31,6 +31,20 @@ describe('results.json schema documents', () => {
     expect(agents).toBe(claude);
   });
 
+  // explainHeightChange names three causes for an identical DOM with
+  // matching styles; a document that names fewer leans on the ones it keeps.
+  it('the identical-DOM height reading names every cause the code names, none leaned on', () => {
+    const howItWorks = read('docs/how-it-works.md');
+    for (const doc of [claude, extensionApi, howItWorks]) {
+      const reading = doc.match(/\(restyled; or, with matching styles, [^)]*\)/)?.[0];
+      expect(reading).toBeDefined();
+      expect(reading).toContain('a change the style check does not compare');
+      expect(reading).toContain('fonts and rendering that differ between machines');
+      expect(reading).toContain('a bad capture');
+      expect(reading).not.toMatch(/\boften\b/i);
+    }
+  });
+
   it('every document names the current schema version', () => {
     expect(claude).toContain(`"version": "${RESULTS_SCHEMA_VERSION}"`);
     expect(extensionApi).toContain(`"version": "${RESULTS_SCHEMA_VERSION}"`);

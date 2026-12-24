@@ -298,7 +298,7 @@ of the diff, read from `diffPercent`, `totalPixels` and `regions`:
 |---|---|---|
 | Scattered | at most 1% of pixels, and no regions or regions spread out (their combined bounding box covers more than a third of the page) | likely render noise; mention it, don't block |
 | Concentrated | every region fits in a box covering at most a third of the page | not noise: a bad capture or a change the style check does not cover; compare the images (`get_diff`) before approving |
-| Large | spread out, but over 1% of pixels | more than render noise usually changes: often fonts or rendering that differ between machines; compare the images |
+| Large | spread out, but over 1% of pixels | more than render noise usually changes: it can be fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover; compare the images (`get_diff`) before approving |
 
 `explain_snapshot` returns the shape as `layers.pixel.shape`, and for a
 concentrated diff names the element every region maps to. On real runs of the
@@ -351,7 +351,7 @@ order (a snapshot joins at most one group):
 | Style-only change | identical DOM and **exactly the same set of restyled elements** | whether the new style values are the same: the grouping is on which elements changed style |
 | Page shift | the same displacement: identical `dy` and `belowY` | whether the same content caused it |
 | Styles not compared | identical DOM, styles not compared (`styleCheck: "unavailable"`, or no style check in older results; the two are grouped apart). Labelled *render noise or a stylesheet-only change, not ruled out*, never labelled noise | which of the two it is: compare the images |
-| Large diff | identical DOM and matching styles, but over 1% of pixels differ, spread across the page. Labelled *more than render noise usually changes*, never labelled noise | whether it is the same cause: often fonts or rendering that differ between machines, sometimes a bad capture or a change the style check does not cover |
+| Large diff | identical DOM and matching styles, but over 1% of pixels differ, spread across the page. Labelled *more than render noise usually changes*, never labelled noise | whether it is the same cause: it can be fonts or rendering that differ between machines, a bad capture, or a change the style check does not cover |
 | Likely render noise | identical DOM, the computed styles compared and identical (`styleCheck: "match"`), and a small, scattered diff | anything the DOM, style and diff-shape signals don't cover |
 
 It never groups structural DOM changes, snapshots without DOM data, diffs
